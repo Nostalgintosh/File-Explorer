@@ -1,11 +1,9 @@
 # BRIEF — Baseline Rights, Intent, & Explanation File
 
-**Spec Version:** BRIEF-1.0\
 **Project:** File Explorer\
-**Version (npm package):** [`1.0.0`](./package.json)\
-**SPDX Expression:** `MIT`
+**App release covered:** [`y2026.4 XV v1.0.0`](./package.json)\
+**SPDX Expression:** `MIT`\
+**Governing license text:** [MIT License](./LICENSE)
 
-This file summarizes the license declared in [package.json](./package.json).
-The MIT license terms govern use of the project.
-
-See the [README credits](./README.md#credits) for the separately sourced Windows icons and design references.
+The [MIT License](./LICENSE) governs use of the [File Explorer source](./src/).
+The [README credits](./README.md#credits) identify the separately sourced Windows icons and design references.

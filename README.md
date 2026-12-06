@@ -1,5 +1,7 @@
 # File Explorer
 
+**Release** [y2026.4 XV v1.0.0](./package.json) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
+
 Windows 11's File Explorer, rebuilt for macOS and Linux, with a Liquid Glass finish.
 
 It is a real file manager — it reads your actual filesystem, copies, moves, renames,
@@ -427,4 +429,4 @@ light colours from the `macos-titlebar` GTK theme. Liquid Glass values measured 
 Apple's WWDC25 press images, which are used here as design reference only and are not
 redistributed in the app.
 
-MIT licensed. See [BRIEF.md](./BRIEF.md) for the version and license summary.
+File Explorer is [MIT licensed](./LICENSE). See [BRIEF.md](./BRIEF.md) for the release and source information.
