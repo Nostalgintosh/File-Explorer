@@ -1,0 +1,596 @@
+/*
+ * Window chrome: title bar with tab strip, window buttons, address bar,
+ * and the command bar.
+ *
+ * Metrics are Windows 11's: 40px title bar, 32px controls, 46px-wide window
+ * buttons, 8px tab radius. Getting these within a pixel is most of what makes
+ * a recreation read as the real thing.
+ */
+
+/* ============================================================== title bar */
+
+.titlebar {
+  display: flex;
+  align-items: flex-end;
+  height: var(--titlebar-h);
+  padding-left: 8px;
+  -webkit-app-region: drag;   /* the whole strip drags the window */
+  position: relative;
+  z-index: 30;
+}
+
+.titlebar > * {
+  -webkit-app-region: no-drag;
+}
+
+/* ---------------------------------------------------------- tab strip */
+
+.tabstrip {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  height: 100%;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  height: 32px;
+  min-width: 60px;
+  max-width: 240px;
+  padding: 0 6px 0 10px;
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  color: var(--text-secondary);
+  font-size: var(--fs-body);
+  transition: background-color var(--dur-fast) var(--ease-standard),
+              color var(--dur-fast) var(--ease-standard),
+              max-width var(--dur-normal) var(--ease-standard);
+}
+
+.tab:hover {
+  background: var(--subtle-secondary);
+  color: var(--text-primary);
+}
+
+/*
+ * The active tab is a solid card that merges into the toolbar below it. The
+ * bottom corners are squared and it sits 1px lower than its siblings so the
+ * seam disappears — same trick Edge and Explorer use.
+ */
+.tab[data-active="true"] {
+  background: color-mix(in srgb, var(--solid-base) var(--opacity-tab), transparent);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
+  color: var(--text-primary);
+  box-shadow: inset 0 1px 0 var(--glass-rim), inset 1px 0 0 var(--stroke-card),
+              inset -1px 0 0 var(--stroke-card);
+}
+
+/* Hairline dividers between inactive tabs, hidden either side of the active one. */
+.tab:not([data-active="true"]) + .tab:not([data-active="true"])::before {
+  content: "";
+  position: absolute;
+  left: -1px;
+  top: 8px;
+  bottom: 8px;
+  width: 1px;
+  background: var(--stroke-divider);
+}
+.tab:hover::before,
+.tab[data-active="true"] + .tab::before {
+  display: none;
+}
+
+.tab-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.tab-label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+}
+
+.tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  border-radius: var(--radius-control);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-standard),
+              background-color var(--dur-fast) var(--ease-standard);
+}
+.tab:hover .tab-close,
+.tab[data-active="true"] .tab-close {
+  opacity: 1;
+}
+.tab-close:hover {
+  background: var(--subtle-secondary);
+}
+.tab-close:active {
+  background: var(--subtle-tertiary);
+}
+.tab-close svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* Only one tab open: Explorer hides its close button. */
+.tabstrip[data-single="true"] .tab-close {
+  display: none;
+}
+
+.tab-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin: 0 0 1px 4px;
+  border-radius: var(--radius-control);
+  flex: 0 0 auto;
+  color: var(--text-primary);
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.tab-new:hover {
+  background: var(--subtle-secondary);
+}
+.tab-new svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* ------------------------------------------------------ window buttons */
+
+/*
+ * 46×32 hit targets, flush to the top-right corner, close turns red.
+ * These sit above the drag region so they stay clickable.
+ */
+.window-controls {
+  display: flex;
+  align-self: stretch;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.window-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 100%;
+  color: var(--text-primary);
+  transition: background-color var(--dur-fast) linear;
+}
+.window-btn:hover {
+  background: var(--window-btn-hover);
+}
+.window-btn:active {
+  background: var(--window-btn-active);
+}
+.window-btn--close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}
+.window-btn--close:active {
+  background: #c84031;
+  color: #ffffff;
+}
+.window-btn svg {
+  width: 10px;
+  height: 10px;
+}
+/* The top-right corner follows the window radius. */
+.window-btn:last-child {
+  border-top-right-radius: var(--radius-window);
+}
+:root[data-maximized="true"] .window-btn:last-child {
+  border-top-right-radius: 0;
+}
+
+/*
+ * macOS traffic lights, for anyone who'd rather have native window buttons than
+ * faithful Windows ones. Toggled by Options ▸ Window buttons.
+ *
+ * Apple's lights are flat: one solid fill inside a slightly darker half-pixel
+ * ring. The macos-titlebar reference art draws that as two concentric circles,
+ * which is what the two colours per light below are — not the ends of a
+ * gradient. Marks stay hidden until the group is hovered.
+ */
+/*
+ * 12px circles, 8px apart, first one centred 20px in from the window edge and
+ * level with the tab row — macOS's own metrics. The title bar already pads 8px,
+ * so the group only adds the remaining 6px.
+ */
+.traffic-lights {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 6px;
+  height: 32px;
+  flex: 0 0 auto;
+  order: -1;
+}
+:root[data-windowbuttons="mac"] .traffic-lights {
+  display: flex;
+}
+:root[data-windowbuttons="mac"] .window-controls {
+  display: none;
+}
+:root[data-windowbuttons="mac"] .tabstrip {
+  margin-left: 4px;
+}
+
+.traffic-light {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--light-fill);
+  box-shadow: inset 0 0 0 0.5px var(--light-ring);
+  transition: background-color var(--dur-fast) linear, box-shadow var(--dur-fast) linear;
+}
+.traffic-light--close    { --light-fill: #ff5f57; --light-ring: #e0443e; }
+.traffic-light--minimize { --light-fill: #febc2e; --light-ring: #dea123; }
+.traffic-light--maximize { --light-fill: #28c840; --light-ring: #1aab29; }
+
+/* Unfocused windows grey their lights out — a detail macOS users notice. */
+:root[data-focused="false"] .traffic-light {
+  background: var(--traffic-idle);
+  box-shadow: inset 0 0 0 0.5px var(--traffic-idle-ring);
+}
+
+/*
+ * … but hovering a background window's lights colours them in again, which is
+ * how you aim at a Mac window you haven't clicked into yet.
+ */
+:root[data-focused="false"] .traffic-lights:hover .traffic-light {
+  background: var(--light-fill);
+  box-shadow: inset 0 0 0 0.5px var(--light-ring);
+}
+
+/* The mark inside each light only appears while the group is hovered. */
+.traffic-light svg {
+  width: 12px;
+  height: 12px;
+  opacity: 0;
+  color: rgba(0, 0, 0, 0.55);
+  transition: opacity var(--dur-fast) linear;
+}
+.traffic-lights:hover .traffic-light svg {
+  opacity: 1;
+}
+.traffic-light:active {
+  filter: brightness(0.85);
+}
+
+/*
+ * The green light carries all three of its marks stacked, and the window state
+ * picks one: the wedges that enter full screen, the ones that leave it, or the
+ * plus that Option turns it into.
+ */
+.traffic-light--maximize svg {
+  grid-area: 1 / 1;
+}
+.traffic-light--maximize .is-exit,
+.traffic-light--maximize .is-zoom {
+  display: none;
+}
+:root[data-fullscreen="true"] .traffic-light--maximize .is-enter {
+  display: none;
+}
+:root[data-fullscreen="true"] .traffic-light--maximize .is-exit {
+  display: block;
+}
+:root[data-alt="true"] .traffic-light--maximize .is-enter,
+:root[data-alt="true"] .traffic-light--maximize .is-exit {
+  display: none;
+}
+:root[data-alt="true"] .traffic-light--maximize .is-zoom {
+  display: block;
+}
+
+/* ============================================================= address bar */
+
+.navbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--navbar-h);
+  padding: 0 8px;
+  position: relative;
+  z-index: 20;
+}
+
+.nav-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+/* -------------------------------------------------------- breadcrumb bar */
+
+/*
+ * Explorer's address bar is a single control that switches between a breadcrumb
+ * and an editable path when you click the empty space to its right or press
+ * Ctrl+L. Both states share this shell so the swap doesn't shift anything.
+ */
+.address-bar {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  flex: 1 1 auto;
+  min-width: 120px;
+  margin-left: 6px;
+  padding: 0 4px 0 2px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--stroke-control);
+  overflow: hidden;
+  transition: background-color var(--dur-fast) var(--ease-standard),
+              border-color var(--dur-fast) var(--ease-standard);
+}
+.address-bar:hover {
+  --glass-tint: var(--control-secondary);
+}
+.address-bar[data-editing="true"] {
+  background: var(--control-input-active);
+  border-color: var(--accent-default);
+  border-bottom-width: 2px;
+  padding-bottom: 0;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  height: 100%;
+}
+
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 3px;
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  white-space: nowrap;
+  flex: 0 0 auto;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.crumb:hover {
+  background: var(--subtle-secondary);
+}
+.crumb:active {
+  background: var(--subtle-tertiary);
+}
+.crumb img {
+  width: 16px;
+  height: 16px;
+}
+/* The trailing crumb is the current folder; it never needs its own affordance. */
+.crumb:last-of-type {
+  font-weight: 400;
+}
+
+/* The ">" between crumbs is itself a button: it opens that level's sibling list. */
+.crumb-sep {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  flex: 0 0 auto;
+  border-radius: 3px;
+  color: var(--text-secondary);
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.crumb-sep:hover {
+  background: var(--subtle-secondary);
+  color: var(--text-primary);
+}
+.crumb-sep svg {
+  width: 12px;
+  height: 12px;
+}
+/* When a path is too long, Explorer collapses the middle into a "«" chip. */
+.crumb-overflow {
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+
+/* Clicking the gap right of the crumbs switches to path-edit mode. */
+.address-fill {
+  flex: 1 1 auto;
+  height: 100%;
+  min-width: 8px;
+  cursor: text;
+}
+
+.address-input {
+  flex: 1 1 auto;
+  height: 100%;
+  min-width: 0;
+  padding: 0 6px;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: var(--fs-body);
+  user-select: text;
+}
+
+.address-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.address-actions .icon-button {
+  width: 26px;
+  height: 26px;
+}
+.address-actions .icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* --------------------------------------------------------------- search */
+
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 260px;
+  min-width: 120px;
+  height: 32px;
+  margin-left: 8px;
+  padding: 0 4px 0 10px;
+  flex: 0 1 340px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--stroke-control);
+  transition: border-color var(--dur-fast) var(--ease-standard),
+              flex-basis var(--dur-normal) var(--ease-standard);
+}
+.search-box:focus-within {
+  border-color: var(--accent-default);
+  border-bottom-width: 2px;
+  background: var(--control-input-active);
+  flex-basis: 400px;
+}
+.search-box input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: var(--fs-body);
+  user-select: text;
+}
+.search-box input::placeholder {
+  color: var(--text-secondary);
+}
+.search-box .search-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--text-secondary);
+  flex: 0 0 auto;
+  order: 2;
+  margin-right: 6px;
+}
+.search-box .search-clear {
+  width: 24px;
+  height: 24px;
+  order: 1;
+  display: none;
+}
+.search-box[data-filled="true"] .search-clear {
+  display: inline-flex;
+}
+/* A spinner replaces the magnifier while a recursive search is running. */
+.search-box[data-busy="true"] .search-icon {
+  animation: spin 900ms linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ============================================================ command bar */
+
+.commandbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--commandbar-h);
+  padding: 0 12px 8px;
+  position: relative;
+  z-index: 15;
+}
+
+/* The "New" button is the only accent-tinted item in the bar. */
+.commandbar .bar-button--new svg:first-child {
+  color: var(--accent-text);
+}
+
+/*
+ * Below ~900px Explorer collapses the middle of the command bar into the
+ * overflow menu. Container queries keep that logic in CSS instead of JS.
+ */
+.commandbar .overflow-only {
+  display: none;
+}
+@media (max-width: 980px) {
+  .commandbar .collapsible {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .commandbar .bar-button .label {
+    display: none;
+  }
+  .commandbar .bar-button {
+    padding: 0 8px;
+  }
+}
+
+/* ============================================================= status bar */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--statusbar-h);
+  padding: 0 12px;
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  border-top: 1px solid var(--stroke-divider);
+  position: relative;
+  z-index: 10;
+}
+
+.statusbar .status-item {
+  white-space: nowrap;
+}
+.statusbar .status-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--stroke-divider);
+}
+
+/* The two view-mode buttons Explorer keeps in the bottom-right corner. */
+.status-views {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.status-views .icon-button {
+  width: 22px;
+  height: 20px;
+}
+.status-views .icon-button svg {
+  width: 14px;
+  height: 14px;
+}
+.status-views .icon-button[data-active="true"] {
+  background: var(--subtle-tertiary);
+  color: var(--accent-text);
+}

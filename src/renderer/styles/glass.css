@@ -1,0 +1,225 @@
+/*
+ * Liquid Glass.
+ *
+ * Windows 11 already ships two materials — Mica (the window backdrop) and
+ * Acrylic (flyouts). Liquid Glass is a third pass layered over both, and it is
+ * what separates this from a flat Fluent mock. Four ingredients:
+ *
+ *   1. Refraction  - the backdrop is blurred AND magnified slightly at the edges,
+ *                    so what's behind the panel bends the way it would through a
+ *                    real lens rather than just going soft.
+ *   2. Specular    - a bright rim on the top edge and a dim one on the bottom,
+ *                    as if a light sits above and in front of the window.
+ *   3. Sheen       - a gradient wash that tracks the pointer, so the surface
+ *                    reads as curved glass instead of frosted plastic.
+ *   4. Depth       - shadows tuned so panels float above the backdrop.
+ *
+ * Everything degrades: `[data-glass="off"]` and the no-backdrop-filter fallback
+ * both land on Windows 11's own solid surfaces, which still look correct.
+ */
+
+/* ------------------------------------------------------------ base material */
+
+.glass {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--glass-tint, var(--acrylic-tint));
+  backdrop-filter: blur(var(--glass-blur, 30px)) saturate(var(--glass-sat, 180%))
+                   brightness(var(--glass-bright, 1.04));
+  -webkit-backdrop-filter: blur(var(--glass-blur, 30px)) saturate(var(--glass-sat, 180%))
+                           brightness(var(--glass-bright, 1.04));
+}
+
+/*
+ * The bevel — measured off Apple's own WWDC25 Liquid Glass stills rather than
+ * guessed. Scanning a 1px column across the macOS dock's top edge gives this
+ * profile, outside-in:
+ *
+ *   backdrop  L=123
+ *   y+0       L=113   a thin DARK line where the slab casts into the backdrop
+ *   y+2       L=182   the bright specular rim, ~2px, +48% luminance
+ *   y+5       L=141   interior, ~+15% over backdrop
+ *
+ * So a glass edge is three strokes, not one: shadow, highlight, body. Reproducing
+ * only the highlight is what makes most "glassmorphism" read as flat frosting.
+ */
+.glass--rim {
+  box-shadow:
+    /* 1. the slab's own contact shadow, just outside the edge */
+    0 0 0 0.5px var(--glass-edge-shadow),
+    /* 2. specular highlight along the top, where the light sits */
+    inset 0 1.5px 0 -0.5px var(--glass-rim),
+    /* 3. a fainter continuation around the remaining sides */
+    inset 0 0 0 0.5px var(--glass-rim-faint),
+    /* 4. the bottom bevel, which catches bounced light more weakly */
+    inset 0 -1px 0 -0.5px var(--glass-rim-bottom);
+}
+
+/*
+ * Refraction ring. A second, more aggressively blurred and slightly scaled
+ * backdrop confined to the panel's outer few pixels — the region where a real
+ * lens bends light hardest. `mask` keeps it to the rim only.
+ */
+.glass--refract::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  backdrop-filter: blur(calc(var(--glass-blur, 30px) * 1.9)) saturate(210%);
+  -webkit-backdrop-filter: blur(calc(var(--glass-blur, 30px) * 1.9)) saturate(210%);
+  /* Fade from fully-applied at the edge to nothing 10px in. */
+  mask-image: linear-gradient(to bottom, #000 0, transparent 12px),
+              linear-gradient(to top, #000 0, transparent 12px),
+              linear-gradient(to right, #000 0, transparent 12px),
+              linear-gradient(to left, #000 0, transparent 12px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, transparent 12px),
+                      linear-gradient(to top, #000 0, transparent 12px),
+                      linear-gradient(to right, #000 0, transparent 12px),
+                      linear-gradient(to left, #000 0, transparent 12px);
+  mask-composite: add;
+  -webkit-mask-composite: source-over;
+  opacity: var(--glass-refract-strength, 0.85);
+}
+
+/*
+ * Pointer-tracked sheen. `--mx`/`--my` are written by the renderer on pointermove;
+ * with no pointer they default to the top-left, giving a static top-lit look.
+ */
+.glass--sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(
+      120% 90% at var(--mx, 20%) var(--my, 0%),
+      var(--glass-sheen-top) 0%,
+      transparent 60%
+    );
+  opacity: var(--glass-sheen-strength, 0.5);
+  transition: opacity var(--dur-slow) var(--ease-standard);
+}
+
+/* ------------------------------------------------------ material variants */
+
+/* Window chrome: title bar, address bar, command bar. Thin and bright. */
+.glass-chrome {
+  --glass-blur: 24px;
+  --glass-sat: 170%;
+  --glass-tint: color-mix(in srgb, var(--mica-base) var(--opacity-chrome), transparent);
+  --glass-sheen-strength: 0.34;
+}
+
+/* Navigation pane. Deeper blur, so file rows behind it never distract. */
+.glass-sidebar {
+  --glass-blur: 34px;
+  --glass-sat: 190%;
+  --glass-tint: color-mix(in srgb, var(--mica-base) var(--opacity-sidebar), transparent);
+  --glass-sheen-strength: 0.28;
+}
+
+/* Flyouts and context menus — Windows 11 Acrylic, plus the glass rim. */
+.glass-flyout {
+  --glass-blur: 40px;
+  --glass-sat: 190%;
+  --glass-bright: 1.06;
+  --glass-tint: var(--acrylic-tint);
+  --glass-sheen-strength: 0.55;
+  --glass-refract-strength: 1;
+}
+
+/* Cards on the Home page. Barely-there, so thumbnails stay the subject. */
+.glass-card {
+  --glass-blur: 18px;
+  --glass-sat: 150%;
+  --glass-tint: var(--card-default);
+  --glass-sheen-strength: 0.4;
+}
+
+/* Search field, breadcrumb pill: small controls that should feel like lozenges. */
+.glass-control {
+  --glass-blur: 16px;
+  --glass-sat: 160%;
+  --glass-tint: var(--control-default);
+  --glass-sheen-strength: 0.45;
+}
+
+/* Modal dialogs sit closest to the viewer: strongest blur, strongest rim. */
+.glass-dialog {
+  --glass-blur: 48px;
+  --glass-sat: 200%;
+  --glass-tint: color-mix(in srgb, var(--solid-base) 82%, transparent);
+  --glass-sheen-strength: 0.6;
+}
+
+/* ---------------------------------------------- interactive glass response */
+
+/*
+ * Hover on a glass control brightens the sheen and lifts the specular rim,
+ * which is what sells "this is a physical surface catching light".
+ */
+.glass-hover {
+  transition: background-color var(--dur-fast) var(--ease-standard),
+              box-shadow var(--dur-normal) var(--ease-standard);
+}
+.glass-hover:hover {
+  --glass-sheen-strength: 0.75;
+}
+.glass-hover:active {
+  --glass-sheen-strength: 0.28;
+}
+
+/* ------------------------------------------------------------ degradation */
+
+/*
+ * No backdrop-filter (an old compositor, or a Linux session without one):
+ * drop straight to Windows 11's opaque surfaces. This is the same look Explorer
+ * uses when transparency effects are switched off in Settings, so it is a real
+ * design state rather than a broken one.
+ */
+@supports not (backdrop-filter: blur(1px)) {
+  .glass {
+    background-color: var(--acrylic-fallback);
+  }
+  .glass--refract::before,
+  .glass--sheen::after {
+    display: none;
+  }
+}
+
+/* Same fallback when the backdrop can't show through at all. */
+:root[data-tier="opaque"] .glass {
+  background-color: var(--acrylic-fallback);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-tier="opaque"] .glass--refract::before {
+  display: none;
+}
+
+/* The user's own off switch (View ▸ Liquid Glass). */
+:root[data-glass="off"] .glass {
+  background-color: var(--acrylic-fallback);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-glass="off"] .glass--refract::before,
+:root[data-glass="off"] .glass--sheen::after {
+  display: none;
+}
+:root[data-glass="off"] .glass--rim {
+  box-shadow: inset 0 0 0 1px var(--stroke-card);
+}
+
+/*
+ * With glass off the window body must be opaque, or a transparent Electron
+ * window would show the desktop straight through the file list.
+ */
+:root[data-glass="off"] .app-shell,
+:root[data-tier="opaque"] .app-shell {
+  background: var(--mica-base);
+}

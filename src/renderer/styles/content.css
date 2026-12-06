@@ -1,0 +1,753 @@
+/*
+ * The file list, in all seven of Explorer's view modes, plus the Home page.
+ *
+ * One structural decision worth stating: every view mode renders the same
+ * `.item` element and swaps layout via a `data-view` attribute on the container.
+ * That keeps selection, drag-and-drop, rename and keyboard navigation written
+ * once instead of seven times.
+ */
+
+.content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  /* The content region is the one opaque-ish surface: file names must stay
+     readable regardless of what the desktop behind the window looks like. */
+  background: color-mix(in srgb, var(--solid-base) var(--opacity-content), transparent);
+  border-top-left-radius: var(--radius-card);
+  box-shadow: inset 1px 1px 0 var(--glass-rim), inset 0 0 0 1px var(--stroke-card);
+  margin-right: 0;
+  overflow: hidden;
+}
+
+:root[data-nav="hidden"] .content {
+  border-top-left-radius: 0;
+}
+
+.content-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  outline: none;
+}
+
+/* ========================================================= column headers */
+
+/*
+ * Details view header. Sticky, with draggable dividers and a sort chevron on
+ * the active column.
+ */
+.columns {
+  display: flex;
+  align-items: stretch;
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: 30px;
+  padding-left: 12px;
+  background: color-mix(in srgb, var(--solid-base) calc(var(--opacity-content) + 4%), transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-bottom: 1px solid var(--stroke-divider);
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.column {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  position: relative;
+  flex: 0 0 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  border-radius: var(--radius-control);
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.column:hover {
+  background: var(--subtle-secondary);
+  color: var(--text-primary);
+}
+.column[data-sorted] {
+  color: var(--text-primary);
+}
+.column .sort-arrow {
+  width: 10px;
+  height: 10px;
+  opacity: 0.8;
+}
+/* Numeric columns right-align, as in Explorer. */
+.column[data-align="right"] {
+  justify-content: flex-end;
+}
+
+/* Grab handle on the right edge of each header cell. */
+.column-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 2;
+}
+.column-resize::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 3px;
+  width: 1px;
+  background: var(--stroke-divider);
+}
+.column-resize:hover::after {
+  background: var(--accent-default);
+}
+
+/* ================================================================== items */
+
+.items {
+  position: relative;
+  min-height: 100%;
+  padding: 4px 0 24px;
+}
+
+/* --- shared item chrome -------------------------------------------------- */
+
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  border-radius: var(--radius-control);
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+
+.item:hover {
+  background: var(--subtle-secondary);
+}
+
+/*
+ * Selection. Explorer draws a neutral grey fill (not the accent colour) with a
+ * hairline, and only the focused item gets the accent left-pill in list views.
+ */
+.item[data-selected="true"] {
+  background: var(--select-fill);
+  box-shadow: inset 0 0 0 1px var(--select-stroke);
+}
+.item[data-selected="true"]:hover {
+  background: var(--select-fill-hover);
+}
+.item[data-focused="true"] {
+  outline: 1px solid var(--stroke-focus);
+  outline-offset: -1px;
+}
+
+/* Cut items are ghosted until the clipboard is used or cleared. */
+.item[data-cut="true"] {
+  opacity: 0.45;
+}
+
+/* Hidden files render faded, exactly like Explorer's "Show hidden items". */
+.item[data-hidden="true"] .item-icon {
+  opacity: 0.55;
+}
+.item[data-hidden="true"] .item-name {
+  color: var(--text-secondary);
+}
+
+.item-icon {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+}
+.item-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/*
+ * Thumbnails get a paper edge in the larger views — a 1px border plus a soft
+ * shadow — so photos don't float shapelessly on the background.
+ */
+.item-icon[data-thumb="true"] img {
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px var(--stroke-card), var(--shadow-card);
+  object-fit: cover;
+}
+
+/* Shortcut arrow / cloud status, bottom-left of the icon like Windows. */
+.item-emblem {
+  position: absolute;
+  left: -1px;
+  bottom: -1px;
+  width: 40%;
+  height: 40%;
+  min-width: 10px;
+  min-height: 10px;
+  max-width: 16px;
+  max-height: 16px;
+  pointer-events: none;
+}
+
+.item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Inline rename box, sized to sit exactly over the name it replaces. */
+.item-rename {
+  border: 1px solid var(--accent-default);
+  border-radius: 3px;
+  background: var(--control-input-active);
+  padding: 1px 4px;
+  margin: -2px 0;
+  font: inherit;
+  color: var(--text-primary);
+  outline: none;
+  user-select: text;
+  min-width: 60px;
+}
+
+/* --- details view -------------------------------------------------------- */
+
+.items[data-view="details"] {
+  padding: 2px 0 24px;
+}
+.items[data-view="details"] .item {
+  height: var(--row-h);
+  padding-left: 12px;
+  margin: 0 4px;
+  border-radius: var(--radius-control);
+}
+.items[data-view="details"] .item-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 10px;
+}
+.items[data-view="details"] .cell {
+  flex: 0 0 auto;
+  padding-right: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: var(--fs-body);
+}
+.items[data-view="details"] .cell--name {
+  display: flex;
+  align-items: center;
+  color: var(--text-primary);
+}
+.items[data-view="details"] .cell[data-align="right"] {
+  text-align: right;
+}
+
+/* --- list view (multi-column, wraps vertically) -------------------------- */
+
+.items[data-view="list"] {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 100%;
+  padding: 8px;
+  overflow-x: auto;
+}
+.items[data-view="list"] .item {
+  width: 240px;
+  height: 24px;
+  padding: 0 8px;
+  margin: 0 4px 1px 0;
+}
+.items[data-view="list"] .item-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+}
+
+/* --- icon grids (small / medium / large / extra large) ------------------- */
+
+.items[data-view^="icons"] {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px 28px;
+  justify-content: start;
+  align-content: start;
+  grid-template-columns: repeat(auto-fill, minmax(var(--cell-w), 1fr));
+}
+
+.items[data-view^="icons"] .item {
+  flex-direction: column;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 8px 4px 6px;
+  gap: 6px;
+  text-align: center;
+  height: var(--cell-h);
+}
+.items[data-view^="icons"] .item-icon {
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+.items[data-view^="icons"] .item-name {
+  /* Explorer wraps icon-view labels to two lines, then ellipsises. */
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 16px;
+  max-height: 32px;
+  width: 100%;
+  word-break: break-word;
+}
+/* Selected labels in icon view get a rounded chip behind the text only. */
+.items[data-view^="icons"] .item[data-selected="true"] .item-name {
+  border-radius: 3px;
+}
+
+.items[data-view^="icons"] {
+  grid-auto-rows: var(--cell-h);
+}
+
+.items[data-view="icons-small"]  { --cell-w: 96px;  --cell-h: 84px;  --icon-size: 32px; }
+.items[data-view="icons-medium"] { --cell-w: 112px; --cell-h: 108px; --icon-size: 48px; }
+.items[data-view="icons-large"]  { --cell-w: 144px; --cell-h: 148px; --icon-size: 88px; }
+.items[data-view="icons-xlarge"] { --cell-w: 196px; --cell-h: 210px; --icon-size: 144px; }
+
+/* --- tiles --------------------------------------------------------------- */
+
+.items[data-view="tiles"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  /* `.items` is min-height:100%, so without `align-content: start` a short grid
+     stretches its rows to fill the pane and the tiles drift apart. The fixed
+     `grid-auto-rows` also keeps row height in step with the virtualiser. */
+  align-content: start;
+  grid-auto-rows: 64px;
+  gap: 4px;
+  padding: 10px 12px 28px;
+}
+.items[data-view="tiles"] .item {
+  height: 64px;
+  padding: 0 10px;
+  gap: 12px;
+}
+.items[data-view="tiles"] .item-icon {
+  width: 48px;
+  height: 48px;
+}
+.items[data-view="tiles"] .tile-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  gap: 1px;
+}
+.items[data-view="tiles"] .tile-sub {
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- content view (the widest row layout) -------------------------------- */
+
+.items[data-view="content"] {
+  padding: 6px 12px 28px;
+}
+.items[data-view="content"] .item {
+  height: 60px;
+  padding: 0 12px;
+  gap: 14px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--stroke-divider);
+  border-radius: 0;
+}
+.items[data-view="content"] .item-icon {
+  width: 32px;
+  height: 32px;
+}
+.items[data-view="content"] .content-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 2px;
+}
+.items[data-view="content"] .content-sub {
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+}
+.items[data-view="content"] .content-meta {
+  flex: 0 0 auto;
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  text-align: right;
+}
+
+/* ============================================================== grouping */
+
+/*
+ * "Group by" headers. The count in parentheses and the collapse chevron are
+ * both part of Explorer's real header, so both are here.
+ */
+.group-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin: 10px 12px 2px;
+  padding: 0 6px;
+  border-radius: var(--radius-control);
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--text-primary);
+  grid-column: 1 / -1;
+}
+.group-header:hover {
+  background: var(--subtle-secondary);
+}
+.group-header .count {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.group-header svg {
+  width: 10px;
+  height: 10px;
+  transition: transform var(--dur-normal) var(--ease-standard);
+}
+.group-header[data-collapsed="true"] svg {
+  transform: rotate(-90deg);
+}
+.group-header::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--stroke-divider);
+  margin-left: 6px;
+}
+
+/* ==================================================== marquee selection */
+
+/*
+ * Rubber-band selection rectangle. Accent-tinted fill with a solid border,
+ * matching Explorer's.
+ */
+.marquee {
+  position: absolute;
+  z-index: 3;
+  border: 1px solid var(--accent-default);
+  background: var(--accent-subtle);
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+/* ======================================================== drop indicator */
+
+/* Whole-folder drop target: the content region gets an accent inner ring. */
+.content[data-drop="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--accent-default);
+  background: var(--accent-subtle);
+  z-index: 6;
+}
+.item[data-drop="true"] {
+  background: var(--accent-subtle);
+  box-shadow: inset 0 0 0 1px var(--accent-default);
+}
+
+/* ========================================================== empty states */
+
+.empty-state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--text-secondary);
+  pointer-events: none;
+  text-align: center;
+  padding: 24px;
+}
+.empty-state img {
+  width: 72px;
+  height: 72px;
+  opacity: 0.65;
+}
+.empty-state .title {
+  font-size: var(--fs-body);
+  color: var(--text-primary);
+}
+.empty-state .detail {
+  font-size: var(--fs-caption);
+  max-width: 380px;
+}
+
+/* An access error is a first-class state, not a blank list. */
+.error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  padding: 32px;
+  text-align: center;
+}
+.error-state img {
+  width: 56px;
+  height: 56px;
+}
+.error-state .message {
+  color: var(--text-primary);
+  max-width: 420px;
+}
+.error-state .detail {
+  color: var(--text-secondary);
+  max-width: 420px;
+  margin-top: -4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.error-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.error-state button {
+  padding: 5px 16px;
+  border-radius: var(--radius-control);
+  background: var(--control-default);
+  border: 1px solid var(--stroke-control);
+  color: var(--text-primary);
+}
+.error-state button:hover {
+  background: var(--control-secondary);
+}
+.error-state button.error-primary {
+  background: var(--accent-default);
+  border-color: transparent;
+  color: var(--text-on-accent);
+}
+.error-state button.error-primary:hover {
+  background: var(--accent-secondary);
+}
+
+/* ================================================================ HOME */
+
+/*
+ * Explorer's Home page: a "Recent" carousel of preview cards, then Recent /
+ * Favorites / Shared pills over a details list.
+ */
+.home {
+  padding: 6px 0 24px;
+}
+
+.home-section {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px 6px;
+}
+.home-section .home-collapse {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-control);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+.home-section .home-collapse:hover {
+  background: var(--subtle-secondary);
+}
+.home-section .home-collapse svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--dur-normal) var(--ease-standard);
+}
+.home-section[data-collapsed="true"] .home-collapse svg {
+  transform: rotate(-90deg);
+}
+.home-section .home-title {
+  font-size: var(--fs-body);
+  font-weight: 600;
+}
+.home-section .home-nav {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+}
+.home-section .home-nav .icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.home-section .home-nav .icon-button svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* --- the recent-files carousel ------------------------------------------ */
+
+.card-rail {
+  display: flex;
+  gap: 12px;
+  padding: 4px 16px 12px;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+}
+.card-rail::-webkit-scrollbar {
+  display: none;
+}
+.home-section[data-collapsed="true"] + .card-rail {
+  display: none;
+}
+
+.file-card {
+  flex: 0 0 auto;
+  width: 208px;
+  border-radius: var(--radius-card);
+  border: 1px solid var(--stroke-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: transform var(--dur-normal) var(--ease-standard),
+              box-shadow var(--dur-normal) var(--ease-standard);
+}
+.file-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-flyout);
+}
+.file-card[data-selected="true"] {
+  box-shadow: 0 0 0 2px var(--accent-default);
+}
+
+.file-card-activity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: var(--fs-caption);
+  border-bottom: 1px solid var(--stroke-divider);
+}
+.file-card-activity svg {
+  width: 14px;
+  height: 14px;
+  color: var(--accent-text);
+  flex: 0 0 auto;
+}
+.file-card-activity .when {
+  color: var(--text-secondary);
+}
+.file-card-activity .what {
+  color: var(--text-primary);
+  font-size: var(--fs-caption);
+}
+
+/* Preview area: a real thumbnail when we can make one, else the file icon
+   centred on a paper-toned panel — which is exactly Explorer's fallback. */
+.file-card-preview {
+  height: 96px;
+  display: grid;
+  place-items: center;
+  background: var(--layer-alt);
+  overflow: hidden;
+  position: relative;
+}
+.file-card-preview img.thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top center;
+}
+.file-card-preview img.glyph {
+  width: 44px;
+  height: 44px;
+}
+
+.file-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.file-card-foot img {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+.file-card-foot .text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.file-card-foot .name {
+  font-size: var(--fs-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file-card-foot .where {
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- Recent / Favorites / Shared pills ---------------------------------- */
+
+.pill-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 6px 16px 10px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--stroke-control);
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  transition: background-color var(--dur-fast) var(--ease-standard);
+}
+.pill:hover {
+  background: var(--subtle-secondary);
+}
+.pill svg {
+  width: 15px;
+  height: 15px;
+}
+.pill[data-active="true"] {
+  background: var(--accent-default);
+  border-color: transparent;
+  color: var(--text-on-accent);
+}
+.pill[data-active="true"]:hover {
+  background: var(--accent-secondary);
+}

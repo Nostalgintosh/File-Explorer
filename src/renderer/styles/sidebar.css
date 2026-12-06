@@ -1,0 +1,224 @@
+/*
+ * Navigation pane.
+ *
+ * Explorer's tree has one visual rule that's easy to miss: the selected item is
+ * a rounded card with a 3px accent pill on its left edge, vertically inset from
+ * the row — not a full-height bar, and not a plain highlight.
+ */
+
+.workspace {
+  display: flex;
+  min-height: 0;
+  /* Flex and grid items default to `min-width: auto`; without this the file
+     list's intrinsic width would push the window wider than the screen. */
+  min-width: 0;
+  position: relative;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  width: var(--nav-width, 232px);
+  min-width: 0;
+  flex: 0 0 auto;
+  padding: 0 0 8px;
+  position: relative;
+  z-index: 5;
+}
+
+:root[data-nav="hidden"] .sidebar,
+:root[data-nav="hidden"] .splitter--nav {
+  display: none;
+}
+
+.sidebar-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 4px;
+}
+
+/* ------------------------------------------------------------------ rows */
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding-right: 6px;
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
+  font-size: var(--fs-body);
+  position: relative;
+  transition: background-color var(--dur-fast) var(--ease-standard);
+  /* Indentation is driven by tree depth. */
+  padding-left: calc(6px + var(--depth, 0) * 16px);
+}
+
+.nav-item:hover {
+  background: var(--subtle-secondary);
+}
+.nav-item:active {
+  background: var(--subtle-tertiary);
+}
+
+.nav-item[data-selected="true"] {
+  background: var(--card-default);
+  box-shadow: inset 0 0 0 1px var(--stroke-card);
+}
+.nav-item[data-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--accent-default);
+}
+/* Fluent's selection pill grows on press rather than changing colour. */
+.nav-item[data-selected="true"]:active::before {
+  height: 10px;
+}
+
+/* Expand/collapse chevron. Rotates rather than swapping glyphs. */
+.nav-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin-left: -2px;
+  color: var(--text-secondary);
+  border-radius: 2px;
+  transition: transform var(--dur-normal) var(--ease-standard),
+              background-color var(--dur-fast) var(--ease-standard);
+}
+.nav-chevron svg {
+  width: 10px;
+  height: 10px;
+}
+.nav-item[data-expanded="true"] > .nav-chevron {
+  transform: rotate(90deg);
+}
+.nav-chevron:hover {
+  background: var(--subtle-secondary);
+  color: var(--text-primary);
+}
+/* Leaf rows keep the chevron's width so labels stay aligned in a column. */
+.nav-chevron[data-leaf="true"] {
+  visibility: hidden;
+}
+
+.nav-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.nav-label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Pin glyph on Quick access entries — dimmed until the row is hovered. */
+.nav-pin {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  opacity: 0.55;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+.nav-item:hover .nav-pin {
+  opacity: 1;
+}
+.nav-pin svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Drop target while dragging files onto a folder in the tree. */
+.nav-item[data-drop="true"] {
+  background: var(--accent-subtle);
+  box-shadow: inset 0 0 0 1px var(--accent-default);
+}
+
+/* --------------------------------------------------------- group headers */
+
+.nav-divider {
+  height: 1px;
+  margin: 6px 10px;
+  background: var(--stroke-divider);
+}
+
+.nav-heading {
+  padding: 10px 10px 4px;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  color: var(--text-secondary);
+  letter-spacing: 0.2px;
+}
+
+/*
+ * Drive rows carry a capacity bar. Explorer turns it red under 10% free, which
+ * is a genuinely useful signal, so it's reproduced here.
+ */
+.nav-drive {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.nav-drive-meter {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--subtle-secondary);
+  overflow: hidden;
+}
+.nav-drive-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent-default);
+  transition: width var(--dur-slow) var(--ease-standard);
+}
+.nav-drive-meter[data-low="true"] > span {
+  background: #c42b1c;
+}
+.nav-drive-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------- splitters */
+
+/*
+ * Pane splitters are 1px of visible hairline with a 7px grab zone, so they're
+ * easy to hit without looking heavy.
+ */
+.splitter {
+  position: relative;
+  flex: 0 0 auto;
+  width: 1px;
+  background: var(--stroke-divider);
+  cursor: col-resize;
+  z-index: 6;
+}
+.splitter::after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+}
+.splitter:hover,
+.splitter[data-dragging="true"] {
+  background: var(--accent-default);
+}

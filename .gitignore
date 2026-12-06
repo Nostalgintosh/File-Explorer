@@ -1,0 +1,21 @@
+node_modules/
+dist/
+dist-web/
+.claude/
+.env
+.env.*
+
+# Generated from WindowsIcons-main.zip by `npm run icons`.
+assets/icons/
+/build/icon.icns
+/build/icon.png
+
+# Unpacked source archives and design references — inputs, not sources.
+extracted/
+refs/
+/*.zip
+/*.tar.gz
+/*.png
+
+.DS_Store
+*.log
