@@ -427,4 +427,4 @@ light colours from the `macos-titlebar` GTK theme. Liquid Glass values measured 
 Apple's WWDC25 press images, which are used here as design reference only and are not
 redistributed in the app.
 
-MIT licensed.
+MIT licensed. See [BRIEF.md](./BRIEF.md) for the version and license summary.
