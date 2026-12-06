@@ -2,7 +2,7 @@
   "name": "file-explorer-11",
   "productName": "File Explorer",
   "version": "1.0.0",
-  "releaseLabel": "y2027.4 XV v1.0.0",
+  "releaseLabel": "y2027.4 SV v1.0.0",
   "description": "Windows 11 File Explorer, faithfully recreated for macOS and Linux, with a Liquid Glass finish.",
   "main": "src/main/main.js",
   "type": "module",

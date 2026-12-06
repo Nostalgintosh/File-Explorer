@@ -1,7 +1,7 @@
 # BRIEF — Baseline Rights, Intent, & Explanation File
 
 **Project:** File Explorer\
-**App release covered:** [`y2027.4 XV v1.0.0`](./package.json)\
+**App release covered:** [`y2027.4 SV v1.0.0`](./package.json)\
 **SPDX Expression:** `MIT`\
 **Governing license text:** [MIT License](./LICENSE)
 
