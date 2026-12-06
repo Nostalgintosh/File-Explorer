@@ -409,9 +409,8 @@ applications can land here.
 - **Share.** There is no system share sheet on macOS or Linux equivalent to Windows',
   so Share copies the selected paths and says so rather than failing quietly.
 - **Shortcuts** are POSIX symlinks, the closest analogue to a `.lnk`.
-- **Window buttons** follow the platform: macOS gets traffic lights on the left, Linux
-  gets the Windows layout on the right. Right-click ▸ Display settings ▸ Window
-  buttons overrides it either way.
+- **Window buttons.** The macOS desktop app uses the native traffic lights at the
+  top left. On Linux and the web, choose a layout under Display settings ▸ Window buttons.
 - **Compress** shells out to `zip`, which ships with macOS and virtually every Linux
   desktop; the `.deb`/`.rpm` declare it as a dependency. The web build writes the
   archive itself instead.

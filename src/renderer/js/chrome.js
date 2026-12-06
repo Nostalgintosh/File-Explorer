@@ -24,7 +24,7 @@ export class Chrome {
     this.buildNavbar();
     this.buildCommandBar();
     this.buildStatusBar();
-    this.bindWindowControls();
+    if (!store.env.nativeWindowButtons) this.bindWindowControls();
   }
 
   /* ================================================================ tabs */

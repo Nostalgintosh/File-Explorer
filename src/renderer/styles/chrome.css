@@ -23,6 +23,17 @@
   -webkit-app-region: no-drag;
 }
 
+/* Reserve space for the native macOS buttons and leave a drag strip above the tabs. */
+:root[data-windowbuttons="native"] .titlebar {
+  padding-left: 84px;
+}
+:root[data-windowbuttons="native"] .tabstrip {
+  height: 32px;
+}
+:root[data-windowbuttons="native"] .window-controls {
+  display: none;
+}
+
 /* ---------------------------------------------------------- tab strip */
 
 .tabstrip {

@@ -255,10 +255,11 @@ export function rootFor(path) {
 }
 
 /**
- * Which window buttons to draw. Unset means "follow the platform": a Mac gets
- * traffic lights on the left, everywhere else gets Windows buttons on the right.
+ * Native macOS windows use the system buttons. Other hosts can choose the
+ * rendered layout, with the platform deciding the default.
  */
 export function windowButtonStyle(s = store.settings, env = store.env) {
+  if (env.nativeWindowButtons) return 'native';
   if (s.windowButtons === 'mac' || s.windowButtons === 'windows') return s.windowButtons;
   return env.platform === 'darwin' ? 'mac' : 'windows';
 }

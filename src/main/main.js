@@ -1,10 +1,8 @@
 /**
  * File Explorer — main process.
  *
- * Window chrome is drawn entirely by the renderer (frameless), because Windows 11
- * puts its tab strip in the title bar and its window buttons on the right; neither
- * macOS nor Linux native frames can do that. The trade-off is that we own dragging,
- * snapping and the window buttons ourselves — see `window:*` IPC below.
+ * The renderer draws the tab strip in the title bar. On macOS, AppKit owns the
+ * close, minimize and zoom/full-screen buttons.
  */
 import { app, BrowserWindow, ipcMain, nativeTheme, dialog, shell, Menu, screen, nativeImage } from 'electron';
 import path from 'node:path';
@@ -43,11 +41,8 @@ function createWindow(startPath = null) {
     minWidth: 680,
     minHeight: 420,
     show: false,
-    frame: false,
+    frame: IS_MAC,
     titleBarStyle: IS_MAC ? 'hiddenInset' : 'hidden',
-    // Traffic lights are hidden: we draw Windows 11's own buttons on the right.
-    // They still respond to the standard keyboard shortcuts and menu items.
-    trafficLightPosition: IS_MAC ? { x: -100, y: -100 } : undefined,
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.mjs'),
@@ -82,8 +77,6 @@ function createWindow(startPath = null) {
 
   const win = new BrowserWindow(options);
   windows.add(win);
-
-  if (IS_MAC) win.setWindowButtonVisibility?.(false);
 
   win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'), {
     query: startPath ? { path: startPath } : {},
@@ -230,6 +223,7 @@ function registerIpc() {
   handle('env:info', async () => ({
     ok: true,
     platform: process.platform,
+    nativeWindowButtons: IS_MAC,
     tier: TIER,
     macOS: macOSMajor(),
     desktop: desktopEnvironment(),

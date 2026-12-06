@@ -243,6 +243,7 @@ export function glassMenu(actions) {
 
 export function themeMenu(actions) {
   const theme = store.settings.theme || 'system';
+  const buttons = windowButtonStyle();
   const option = (label, value) => ({
     label,
     checked: theme === value ? 'radio' : undefined,
@@ -254,13 +255,13 @@ export function themeMenu(actions) {
     option('Dark', 'dark'),
     { type: 'separator' },
     { label: 'Liquid Glass', items: glassMenu(actions) },
-    {
+    ...(buttons === 'native' ? [] : [{
       label: 'Window buttons',
       items: [
-        { label: 'Windows style', checked: windowButtonStyle() === 'windows' ? 'radio' : undefined, action: () => actions.setWindowButtons('windows') },
-        { label: 'macOS traffic lights', checked: windowButtonStyle() === 'mac' ? 'radio' : undefined, action: () => actions.setWindowButtons('mac') },
+        { label: 'Windows style', checked: buttons === 'windows' ? 'radio' : undefined, action: () => actions.setWindowButtons('windows') },
+        { label: 'macOS traffic lights', checked: buttons === 'mac' ? 'radio' : undefined, action: () => actions.setWindowButtons('mac') },
       ],
-    },
+    }]),
   ];
 }
 
