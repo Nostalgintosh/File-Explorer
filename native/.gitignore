@@ -1,0 +1,5 @@
+core/target/
+platform/build/
+out/
+app/bin/
+app/obj/

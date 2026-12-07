@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    File Explorer — native front end (C# / Avalonia).
+    Talks to the Rust core (native/core, C ABI) and the macOS platform layer
+    (native/platform, Objective-C++ behind a C ABI) through P/Invoke.
+    Build everything and assemble the .app with native/build-macos.sh.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>FileExplorer</AssemblyName>
+    <RootNamespace>FileExplorer</RootNamespace>
+    <Version>0.1.0</Version>
+    <Product>File Explorer</Product>
+    <Copyright>Copyright © 2026 Matthew Coto</Copyright>
+    <ApplicationManifest />
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.23" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" Version="11.3.13" />
+  </ItemGroup>
+
+  <!-- The native libraries, copied beside the executable for `dotnet run`. -->
+  <ItemGroup>
+    <None Include="../core/target/release/libfe_core.dylib" Condition="Exists('../core/target/release/libfe_core.dylib')">
+      <Link>libfe_core.dylib</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <None Include="../platform/build/libfe_platform.dylib" Condition="Exists('../platform/build/libfe_platform.dylib')">
+      <Link>libfe_platform.dylib</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+    <!-- Windows 11 icons, generated into ../../assets/icons by `npm run icons`. -->
+    <None Include="../../assets/icons/**/*.32.png" Condition="Exists('../../assets/icons')">
+      <Link>icons/%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>
