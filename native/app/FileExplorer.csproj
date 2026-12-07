@@ -14,7 +14,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>FileExplorer</AssemblyName>
     <RootNamespace>FileExplorer</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>File Explorer</Product>
     <Copyright>Copyright © 2026 Matthew Coto</Copyright>
     <ApplicationManifest />
