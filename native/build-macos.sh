@@ -13,10 +13,11 @@
 #                                 arm64's are symlinks to them
 #
 # Output: native/out/File Explorer (Native Preview).app, ad-hoc signed.
-# Usage:  native/build-macos.sh [--test] [--install]
+# Usage:  native/build-macos.sh [--test] [--install] [--dmg]
 #   --test     also run the Rust tests and the C ABI smoke test (natively and,
 #              where Rosetta is installed, as Intel)
 #   --install  copy the bundle into /Applications afterwards
+#   --dmg      also package it as a drag-to-install DMG (native/make-dmg.sh)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -30,10 +31,12 @@ DOTNET_ARCHS=(arm64 x64)
 
 RUN_TESTS=0
 INSTALL=0
+MAKE_DMG=0
 for arg in "$@"; do
   case "$arg" in
     --test) RUN_TESTS=1 ;;
     --install) INSTALL=1 ;;
+    --dmg) MAKE_DMG=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -151,4 +154,5 @@ if [[ $INSTALL == 1 ]]; then
   rm -rf "/Applications/$APP_NAME.app"
   ditto "$APP" "/Applications/$APP_NAME.app"
 fi
+[[ $MAKE_DMG == 1 ]] && "$HERE/make-dmg.sh"
 printf '\033[32mDone.\033[0m  %s\n' "$APP"
