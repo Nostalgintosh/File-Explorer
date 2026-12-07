@@ -1,0 +1,180 @@
+// Windows 11 context menus (menus.css): 8px corners, a 1px hairline, 4px
+// padding, 32px rows with 4px corners, a 16px check column when any row has
+// state, a 16px icon column, the label, dimmed accelerator text and a chevron
+// for submenus. Red for destructive commands.
+
+import { Theme, Glyph, GlyphIcon } from "theme.slint";
+
+export struct MenuRow {
+    id: string,
+    label: string,
+    glyph: Glyph,
+    accel: string,
+    // 0 none, 1 check mark, 2 radio dot
+    check: int,
+    enabled: bool,
+    danger: bool,
+    separator: bool,
+    submenu: bool,
+}
+
+export global MenuGlyphs {
+    in property <Glyph> check;
+    in property <Glyph> chevron-right;
+}
+
+component MenuItem inherits Rectangle {
+    in property <MenuRow> item;
+    in property <bool> check-column;
+    in property <bool> icon-column;
+    in property <bool> open-submenu;
+    callback activate();
+    callback hovered();
+    height: item.separator ? 9px : 32px;
+    accessible-role: button;
+    accessible-label: item.label;
+    accessible-enabled: item.enabled;
+    accessible-checked: item.check != 0;
+    accessible-action-default => { if item.enabled && !item.separator { activate(); } }
+
+    border-radius: 4px;
+    background: !item.separator && (area.has-hover || open-submenu) && item.enabled
+        ? (item.danger ? Theme.danger.with-alpha(0.14) : (area.pressed ? Theme.subtle-pressed : Theme.subtle))
+        : transparent;
+
+    if item.separator: Rectangle {
+        x: 8px;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.divider;
+    }
+        HorizontalLayout {
+            visible: !item.separator;
+            padding-left: 10px;
+            padding-right: 8px;
+            spacing: 0;
+            if check-column: Rectangle {
+                width: 16px;
+                if item.check == 2: Rectangle {
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: label.color;
+                }
+                if item.check == 1: GlyphIcon {
+                    glyph: MenuGlyphs.check;
+                    size: 13px;
+                    tint: label.color;
+                }
+            }
+            if check-column: Rectangle { width: 10px; }
+            if icon-column: Rectangle {
+                width: 16px;
+                GlyphIcon {
+                    glyph: item.glyph;
+                    tint: label.color;
+                }
+            }
+            if icon-column: Rectangle { width: 12px; }
+            label := Text {
+                text: item.label;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                font-size: Theme.body;
+                color: !item.enabled ? Theme.text-disabled
+                    : (item.danger && area.has-hover) ? Theme.danger : Theme.text;
+                overflow: elide;
+            }
+            if item.accel != "": Text {
+                text: item.accel;
+                vertical-alignment: center;
+                font-size: Theme.caption;
+                color: Theme.text-secondary;
+                horizontal-alignment: right;
+                min-width: self.preferred-width + 24px;
+            }
+            if item.submenu: Rectangle {
+                width: 24px;
+                GlyphIcon {
+                    x: parent.width - 12px;
+                    glyph: MenuGlyphs.chevron-right;
+                    size: 12px;
+                    tint: Theme.text-secondary;
+                }
+            }
+        }
+        area := TouchArea {
+            enabled: item.enabled && !item.separator;
+            clicked => { if !item.submenu { root.activate(); } }
+            changed has-hover => { if self.has-hover { root.hovered(); } }
+        }
+}
+
+// One menu panel: an optional icon strip, then the rows.
+export component MenuPanel inherits Rectangle {
+    in property <[MenuRow]> rows;
+    in property <[MenuRow]> strip;
+    in property <int> open-index: -1;
+    callback activate(string);
+    callback hover(int);
+    out property <bool> check-column: has-check;
+    property <bool> has-check: false;
+    property <bool> has-icon: false;
+    in property <bool> checks;
+    in property <bool> icons;
+
+    background: Theme.flyout;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.stroke;
+    drop-shadow-blur: 16px;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-color: #00000052;
+    min-width: 200px;
+    max-width: 380px;
+    accessible-role: list;
+
+    // Swallow clicks on padding so they don't close the menu.
+    TouchArea { }
+
+    VerticalLayout {
+        padding: 4px;
+        spacing: 0;
+        if strip.length > 0: HorizontalLayout {
+            height: 40px;
+            alignment: start;
+            spacing: 2px;
+            for b in strip: Rectangle {
+                width: 34px;
+                height: 34px;
+                y: 3px;
+                border-radius: 4px;
+                accessible-role: button;
+                accessible-label: b.label;
+                accessible-enabled: b.enabled;
+                accessible-action-default => { if b.enabled { root.activate(b.id); } }
+                background: b.enabled && sa.has-hover ? (b.danger ? Theme.danger.with-alpha(0.14) : Theme.subtle) : transparent;
+                GlyphIcon {
+                    glyph: b.glyph;
+                    tint: !b.enabled ? Theme.text-disabled : (b.danger && sa.has-hover) ? Theme.danger : Theme.text;
+                }
+                sa := TouchArea {
+                    enabled: b.enabled;
+                    clicked => { root.activate(b.id); }
+                }
+            }
+        }
+        if strip.length > 0: Rectangle {
+            height: 9px;
+            Rectangle { x: 8px; width: parent.width - 16px; height: 1px; background: Theme.divider; }
+        }
+        for row[i] in rows: MenuItem {
+            item: row;
+            check-column: root.checks;
+            icon-column: root.icons;
+            open-submenu: i == root.open-index;
+            activate => { root.activate(row.id); }
+            hovered => { root.hover(i); }
+        }
+    }
+}

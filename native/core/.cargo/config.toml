@@ -1,7 +1,0 @@
-# The dylib is found beside whatever loads it (the app bundle, the C tests),
-# not at the absolute path of the machine that built it.
-[target.aarch64-apple-darwin]
-rustflags = ["-C", "link-arg=-Wl,-install_name,@rpath/libfe_core.dylib"]
-
-[target.x86_64-apple-darwin]
-rustflags = ["-C", "link-arg=-Wl,-install_name,@rpath/libfe_core.dylib"]

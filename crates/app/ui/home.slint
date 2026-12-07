@@ -1,0 +1,237 @@
+// Home (explorer://home): the Recent carousel, the Recent / Favorites /
+// Shared pills, and a list of the files with where they live.
+
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme, Glyph, GlyphIcon } from "theme.slint";
+
+export struct HomeCard {
+    name: string,
+    location: string,
+    activity: string,
+    thumb: image,
+    has-thumb: bool,
+    icon: image,
+    selected: bool,
+}
+
+export struct HomeRow {
+    name: string,
+    icon: image,
+    accessed: string,
+    kind: string,
+    location: string,
+    selected: bool,
+}
+
+export global HomeGlyphs {
+    in property <Glyph> clock;
+    in property <Glyph> star;
+    in property <Glyph> people;
+    in property <Glyph> rename;
+}
+
+component Pill inherits Rectangle {
+    in property <Glyph> glyph;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    height: 32px;
+    border-radius: 16px;
+    background: active ? Theme.accent-fill : area.has-hover ? Theme.subtle : transparent;
+    accessible-role: tab;
+    accessible-label: label;
+    accessible-checked: active;
+    accessible-action-default => { clicked(); }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 16px;
+        spacing: 8px;
+        GlyphIcon {
+            y: (parent.height - 16px) / 2;
+            glyph: root.glyph;
+            tint: active ? #ffffff : Theme.text;
+        }
+        Text {
+            text: label;
+            vertical-alignment: center;
+            font-size: Theme.body;
+            color: active ? #ffffff : Theme.text;
+        }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component HomeView inherits Rectangle {
+    in property <int> which; // 0 recent, 1 favorites, 2 shared
+    in property <[HomeCard]> cards;
+    in property <[HomeRow]> rows;
+    in property <string> empty-title;
+    in property <string> empty-text;
+    in property <image> empty-icon;
+    callback show(int);
+    callback card-pressed(int, bool, bool);
+    callback card-open(int);
+    callback row-pressed(int, bool, bool);
+    callback row-open(int);
+    callback row-menu(int, length, length);
+    callback background-menu(length, length);
+    callback background-pressed();
+
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                root.background-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.background-pressed();
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-top: 20px;
+        spacing: 12px;
+
+        if cards.length > 0: Text {
+            text: "Recent";
+            font-size: Theme.subtitle;
+            font-weight: 600;
+            color: Theme.text;
+        }
+        if cards.length > 0: ScrollView {
+            height: 176px;
+            content-width: max(self.visible-width, cards.length * 196px);
+            content-height: 168px;
+            for card[i] in cards: Rectangle {
+                x: i * 196px;
+                y: 0;
+                width: 184px;
+                height: 164px;
+                border-radius: 8px;
+                background: card.selected ? Theme.selection : ca.has-hover ? Theme.subtle : Theme.card;
+                border-width: 1px;
+                border-color: card.selected ? Theme.accent : Theme.stroke;
+                accessible-role: list-item;
+                accessible-label: card.name;
+                accessible-item-selected: card.selected;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+                    Rectangle {
+                        height: 92px;
+                        border-radius: 4px;
+                        background: Theme.content;
+                        clip: true;
+                        if card.has-thumb: Image {
+                            source: card.thumb;
+                            width: parent.width;
+                            height: parent.height;
+                            image-fit: cover;
+                        }
+                        if !card.has-thumb: Image {
+                            source: card.icon;
+                            width: 48px;
+                            height: 48px;
+                        }
+                    }
+                    Text {
+                        text: card.name;
+                        overflow: elide;
+                        font-size: Theme.body;
+                        color: Theme.text;
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        GlyphIcon {
+                            glyph: HomeGlyphs.rename;
+                            size: 12px;
+                            y: 2px;
+                            tint: Theme.text-secondary;
+                        }
+                        Text {
+                            text: card.activity;
+                            overflow: elide;
+                            font-size: Theme.caption;
+                            color: Theme.text-secondary;
+                        }
+                    }
+                }
+                ca := TouchArea {
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            root.card-pressed(i, e.modifiers.control, e.modifiers.shift);
+                        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                            if !card.selected { root.card-pressed(i, false, false); }
+                            root.row-menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
+                    }
+                    double-clicked => { root.card-open(i); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            Pill { glyph: HomeGlyphs.clock; label: "Recent"; active: which == 0; clicked => { root.show(0); } }
+            Pill { glyph: HomeGlyphs.star; label: "Favorites"; active: which == 1; clicked => { root.show(1); } }
+            Pill { glyph: HomeGlyphs.people; label: "Shared"; active: which == 2; clicked => { root.show(2); } }
+        }
+
+        // Column headers
+        HorizontalLayout {
+            height: 28px;
+            padding-left: 10px;
+            spacing: 0;
+            Text { text: "Name"; width: 40%; vertical-alignment: center; font-size: Theme.caption; color: Theme.text-secondary; }
+            Text { text: "Date accessed"; width: 22%; vertical-alignment: center; font-size: Theme.caption; color: Theme.text-secondary; }
+            Text { text: "Type"; width: 18%; vertical-alignment: center; font-size: Theme.caption; color: Theme.text-secondary; }
+            Text { text: "Location"; vertical-alignment: center; font-size: Theme.caption; color: Theme.text-secondary; }
+        }
+
+        if rows.length == 0: VerticalLayout {
+            alignment: start;
+            spacing: 8px;
+            padding-top: 24px;
+            Image { source: empty-icon; height: 96px; image-fit: contain; }
+            Text { text: empty-title; horizontal-alignment: center; font-size: 16px; font-weight: 600; color: Theme.text; }
+            Text { text: empty-text; horizontal-alignment: center; font-size: Theme.body; color: Theme.text-secondary; wrap: word-wrap; }
+        }
+        if rows.length > 0: ListView {
+            vertical-stretch: 1;
+            for row[i] in rows: Rectangle {
+                height: 30px;
+                border-radius: 4px;
+                background: row.selected ? (ra.has-hover ? Theme.selection-hover : Theme.selection) : ra.has-hover ? Theme.subtle : transparent;
+                accessible-role: list-item;
+                accessible-label: row.name;
+                accessible-item-selected: row.selected;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    spacing: 0;
+                    HorizontalLayout {
+                        width: 40%;
+                        spacing: 8px;
+                        Image { source: row.icon; width: 16px; height: 16px; y: 7px; }
+                        Text { text: row.name; overflow: elide; vertical-alignment: center; color: Theme.text; font-size: Theme.body; }
+                    }
+                    Text { text: row.accessed; width: 22%; overflow: elide; vertical-alignment: center; color: Theme.text-secondary; font-size: Theme.body; }
+                    Text { text: row.kind; width: 18%; overflow: elide; vertical-alignment: center; color: Theme.text-secondary; font-size: Theme.body; }
+                    Text { text: row.location; overflow: elide; vertical-alignment: center; color: Theme.text-secondary; font-size: Theme.body; }
+                }
+                ra := TouchArea {
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                            root.row-pressed(i, e.modifiers.control, e.modifiers.shift);
+                        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                            if !row.selected { root.row-pressed(i, false, false); }
+                            root.row-menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
+                    }
+                    double-clicked => { root.row-open(i); }
+                }
+            }
+        }
+    }
+}

@@ -1,11 +1,11 @@
-node_modules/
-dist/
-dist-web/
+/target/
+native/out/
+__pycache__/
 .claude/
 .env
 .env.*
 
-# Generated from WindowsIcons-main.zip by `npm run icons`.
+# Generated from WindowsIcons-main.zip by `python3 tools/convert-icons.py`.
 assets/icons/
 /build/icon.icns
 /build/icon.png

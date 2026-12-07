@@ -1,0 +1,126 @@
+// The HTML/CSS version's Fluent tokens (src/renderer/styles/tokens.css on the
+// archive/electron branch), light and dark, and the shared glyph type.
+
+import { Palette } from "std-widgets.slint";
+
+export struct Glyph {
+    outline: string,
+    fill: string,
+    stroke: float,
+}
+
+export global Theme {
+    // 0 = follow the system, 1 = light, 2 = dark.
+    in-out property <int> mode: 0;
+    out property <bool> dark: mode == 2 || (mode == 0 && Palette.color-scheme == ColorScheme.dark);
+
+    // Accent: #0a5dc2; in dark mode the 62% mix with white Windows uses for text.
+    out property <color> accent: dark ? #629cde : #0a5dc2;
+    out property <color> accent-fill: #0a5dc2;
+    out property <color> on-accent: dark ? #000000 : #ffffff;
+    out property <color> accent-subtle: dark ? #629cde26 : #0a5dc21f;
+    out property <color> danger: #c42b1c;
+
+    out property <color> chrome: dark ? #202020 : #f3f3f3;
+    out property <color> content: dark ? #1c1c1c : #ffffff;
+    out property <color> control: dark ? #2e2e2e : #ffffff;
+    out property <color> flyout: dark ? #2c2c2c : #f9f9f9;
+    out property <color> card: dark ? #ffffff0d : #ffffffb3;
+    out property <color> subtle: dark ? #ffffff0f : #0000000a;
+    out property <color> subtle-pressed: dark ? #ffffff0a : #00000006;
+    out property <color> stroke: dark ? #75757566 : #e5e5e5;
+    out property <color> divider: dark ? #ffffff15 : #0000000f;
+    out property <color> text: dark ? #ffffff : #1a1a1a;
+    out property <color> text-secondary: dark ? #ffffffc8 : #1a1a1a9e;
+    out property <color> text-disabled: dark ? #ffffff5d : #1a1a1a5c;
+    out property <color> selection: dark ? #629cde33 : #0a5dc226;
+    out property <color> selection-hover: dark ? #629cde40 : #0a5dc233;
+
+    out property <length> body: 14px;
+    out property <length> caption: 12px;
+    out property <length> subtitle: 20px;
+}
+
+// A 16x16 glyph from glyphs.js, drawn in the current text colour.
+export component GlyphIcon inherits Rectangle {
+    in property <Glyph> glyph;
+    in property <length> size: 16px;
+    in property <brush> tint: Theme.text;
+    width: size;
+    height: size;
+
+    if glyph.outline != "": Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: glyph.outline;
+        stroke: tint;
+        stroke-width: glyph.stroke * 1px * size / 16px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+    }
+    if glyph.fill != "": Path {
+        width: 100%;
+        height: 100%;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: glyph.fill;
+        fill: tint;
+    }
+}
+
+// A flat command-bar button: glyph, optional label and dropdown chevron.
+export component FlatButton inherits Rectangle {
+    in property <Glyph> glyph;
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> dropdown;
+    in property <bool> enabled: true;
+    in property <bool> checked;
+    in property <Glyph> chevron;
+    callback clicked();
+    height: 32px;
+    min-width: 36px;
+    horizontal-stretch: 0;
+    border-radius: 4px;
+    background: !enabled ? transparent : area.pressed ? Theme.subtle-pressed : (area.has-hover || checked) ? Theme.subtle : transparent;
+    accessible-role: button;
+    accessible-label: label != "" ? label : tip;
+    accessible-enabled: enabled;
+    accessible-checked: checked;
+    accessible-action-default => { if enabled { clicked(); } }
+
+    HorizontalLayout {
+        padding-left: label == "" ? 10px : 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        alignment: center;
+        GlyphIcon {
+            glyph: root.glyph;
+            y: (parent.height - 16px) / 2;
+            tint: enabled ? Theme.text : Theme.text-disabled;
+        }
+        if label != "": Text {
+            text: label;
+            vertical-alignment: center;
+            color: enabled ? Theme.text : Theme.text-disabled;
+            font-size: Theme.body;
+        }
+        if dropdown: GlyphIcon {
+            glyph: chevron;
+            size: 12px;
+            y: (parent.height - 12px) / 2;
+            tint: Theme.text-secondary;
+        }
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}

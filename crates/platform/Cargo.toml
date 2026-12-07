@@ -1,0 +1,16 @@
+[package]
+name = "fe_platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "File Explorer's macOS layer: Recycle Bin, Quick Look, Finder icons, LaunchServices and Apple Events"
+publish = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSString", "NSURL", "NSFileManager", "NSError", "NSArray", "NSAppleEventDescriptor", "NSBundle", "NSAppleEventManager", "NSGeometry", "NSData", "NSObject", "block2", "objc2-core-services"] }
+objc2-app-kit = { version = "0.3", features = ["NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphicsContext", "NSGraphics", "NSRunningApplication", "objc2-core-graphics"] }
+objc2-quick-look-thumbnailing = { version = "0.3", features = ["QLThumbnailGenerator", "QLThumbnailRepresentation", "block2", "objc2-core-graphics"] }
+objc2-core-graphics = { version = "0.3", features = ["CGImage"] }
+objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }

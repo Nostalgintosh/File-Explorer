@@ -1,0 +1,24 @@
+[package]
+name = "file-explorer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Windows 11's File Explorer, rebuilt natively for macOS in Rust and Slint"
+publish = false
+
+[[bin]]
+name = "file-explorer"
+path = "src/main.rs"
+
+[dependencies]
+fe_core = { path = "../core" }
+slint = { version = "1.19", features = ["unstable-winit-030"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+fe_platform = { path = "../platform" }
+
+[build-dependencies]
+slint-build = "1.19"
