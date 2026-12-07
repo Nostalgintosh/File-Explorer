@@ -14,7 +14,24 @@ It ships in two forms — a desktop app under Electron, and **a web version that
 also a real file manager**, reading and writing your actual folders through the
 File System Access API. Same renderer, same pixels; only the backend differs.
 
-## Install on macOS
+## Download
+
+Get `FileExplorer-<version>-universal.dmg` from the
+[Releases page](https://github.com/Nostalgintosh/File-Explorer/releases). One disk
+image runs natively on both Apple Silicon and Intel Macs.
+
+1. Open the disk image and drag **File Explorer** onto **Applications**.
+2. Open File Explorer from Applications.
+3. **The first time only**, macOS may say it can't verify the app, because it isn't
+   notarised by Apple. Open **System Settings ▸ Privacy & Security**, scroll down to
+   the message about File Explorer, and click **Open Anyway**. It opens normally
+   from then on.
+
+If you open it straight from the disk image, it offers to move itself into
+Applications. **Help ▸ Check for Updates…** (or ⋯ ▸ Check for updates) asks GitHub
+for a newer release, but only when you choose it.
+
+## Install on macOS from source
 
 From a fresh checkout, [prepare the icon assets](#rebuilding-the-icons) first.
 
@@ -397,12 +414,19 @@ list-row sizes.
 
 ```bash
 npm run install:mac  # build + sign + install to /Applications
+npm run dist:dmg     # universal (Apple Silicon + Intel) disk image in dist/
 npm run build:mac    # build only, leaves the bundle in dist/
 npm run dist:linux   # AppImage, .deb, .rpm
 npm run build:web    # static site in dist-web/
 ```
 
-The macOS build is ad-hoc signed for local use. Distributing it to other machines
+`dist:dmg` builds an x64 and an arm64 app, merges them into one universal
+bundle, ad-hoc signs it (`scripts/after-pack.cjs`), and packs it into a compressed
+disk image whose window shows a drag-to-Applications arrow and the Open Anyway
+step. The window art is `build/background.png`; regenerate it with
+`npm run dmg:background` (needs ImageMagick).
+
+The macOS build is ad-hoc signed. Distributing it to other machines
 needs a Developer ID certificate and notarisation; set `mac.identity` in
 `package.json` and turn `hardenedRuntime` back on.
 

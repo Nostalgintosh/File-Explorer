@@ -19,6 +19,8 @@
     "dist:linux": "electron-builder --linux",
     "dist": "electron-builder --mac --linux",
     "build:mac": "electron-builder --mac --arm64",
+    "dist:dmg": "electron-builder --mac dmg --universal",
+    "dmg:background": "node scripts/make-dmg-background.mjs",
     "install:mac": "node scripts/install-macos.mjs",
     "reinstall:mac": "node scripts/install-macos.mjs"
   },
@@ -111,7 +113,27 @@
       }
     },
     "dmg": {
-      "artifactName": "FileExplorer-${version}-${arch}.${ext}"
+      "artifactName": "FileExplorer-${version}-${arch}.${ext}",
+      "title": "File Explorer ${version}",
+      "background": "build/background.png",
+      "iconSize": 96,
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 135,
+          "y": 180
+        },
+        {
+          "x": 405,
+          "y": 180,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "format": "ULFO"
     },
     "linux": {
       "icon": "build/icon.png",
@@ -174,6 +196,7 @@
     },
     "appImage": {
       "artifactName": "FileExplorer-${version}-${arch}.${ext}"
-    }
+    },
+    "afterPack": "scripts/after-pack.cjs"
   }
 }
