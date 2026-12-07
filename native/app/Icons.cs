@@ -14,13 +14,21 @@ public static class Icons
     private static readonly Dictionary<string, Bitmap?> Cache = new();
 
     /// <summary>An icon by pack path, e.g. "folders/folder" or "files/image".</summary>
-    public static Bitmap? Get(string key)
+    public static Bitmap? Get(string key) => Load(key, ".32.png");
+
+    /// <summary>The 256px tier, for the preview pane. Falls back to the 32px icon.</summary>
+    public static Bitmap? Large(string key) => Load(key, ".png") ?? Get(key);
+
+    public static Bitmap? LargeFor(Entry e) => Large(KeyFor(e));
+
+    private static Bitmap? Load(string key, string suffix)
     {
+        var id = key + suffix;
         lock (Cache)
         {
-            if (Cache.TryGetValue(key, out var hit)) return hit;
+            if (Cache.TryGetValue(id, out var hit)) return hit;
             Bitmap? bitmap = null;
-            var file = Path.Combine(Root, key + ".32.png");
+            var file = Path.Combine(Root, id);
             try
             {
                 if (File.Exists(file)) bitmap = new Bitmap(file);
@@ -29,12 +37,14 @@ public static class Icons
             {
                 // A bad icon must never stop a folder from listing.
             }
-            Cache[key] = bitmap;
+            Cache[id] = bitmap;
             return bitmap;
         }
     }
 
-    public static Bitmap? For(Entry e) => Get(Formatting.Family(e) switch
+    public static Bitmap? For(Entry e) => Get(KeyFor(e));
+
+    private static string KeyFor(Entry e) => Formatting.Family(e) switch
     {
         "folder" => "folders/folder",
         "image" => "files/image",
@@ -45,7 +55,7 @@ public static class Icons
         "code" => "files/configuration",
         "program" => "files/generic",
         _ => "files/generic",
-    });
+    };
 
     /// <summary>The navigation pane's icon for a known folder.</summary>
     public static Bitmap? ForPlace(string kind) => Get(kind switch

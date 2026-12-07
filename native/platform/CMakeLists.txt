@@ -14,7 +14,7 @@ endif()
 add_library(fe_platform SHARED macos/fe_platform.mm)
 target_include_directories(fe_platform PUBLIC include)
 target_compile_options(fe_platform PRIVATE -fobjc-arc -Wall -Wextra)
-target_link_libraries(fe_platform PRIVATE "-framework AppKit" "-framework Foundation")
+target_link_libraries(fe_platform PRIVATE "-framework AppKit" "-framework Foundation" "-framework ImageIO" "-framework QuickLookThumbnailing" "-framework UniformTypeIdentifiers")
 # Found beside the app's executable inside the bundle.
 set_target_properties(fe_platform PROPERTIES INSTALL_NAME_DIR "@rpath" BUILD_WITH_INSTALL_NAME_DIR ON)
 

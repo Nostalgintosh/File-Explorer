@@ -70,6 +70,13 @@ int main(void) {
     CHECK(trash && strstr(trash, ".Trash") != NULL, "Trash location");
     fe_platform_free(trash);
 
+    size_t png_len = 0;
+    unsigned char *png = fe_platform_thumbnail(__FILE__, 128, &png_len);
+    CHECK(png && png_len > 8 && memcmp(png, "\x89PNG", 4) == 0, "Quick Look thumbnail is a PNG");
+    fe_platform_free(png);
+    CHECK(fe_platform_thumbnail("/definitely/not/here.txt", 128, &png_len) == NULL && png_len == 0,
+          "no thumbnail for a missing file");
+
     char *missing = fe_platform_open("/definitely/not/here.txt");
     CHECK(missing && strstr(missing, "isn't accessible") != NULL, "open reports a missing file");
     fe_platform_free(missing);

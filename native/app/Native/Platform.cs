@@ -18,6 +18,7 @@ public static partial class Platform
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr fe_platform_open(string path);
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr fe_platform_open_terminal(string dir);
     [LibraryImport(Lib)] private static partial IntPtr fe_platform_trash_dir();
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr fe_platform_thumbnail(string path, int maxPx, out nuint length);
 
     /// <summary>NULL means success; anything else is an error sentence to show.</summary>
     private static string? Error(IntPtr p)
@@ -31,6 +32,23 @@ public static partial class Platform
     public static bool Reveal(string path) => fe_platform_reveal(path);
     public static string? Open(string path) => Error(fe_platform_open(path));
     public static string? OpenTerminal(string dir) => Error(fe_platform_open_terminal(dir));
+
+    /// <summary>
+    /// A Quick Look thumbnail as PNG bytes, or null when the file has none.
+    /// Blocks for up to a few seconds: call it off the UI thread.
+    /// </summary>
+    public static byte[]? Thumbnail(string path, int maxPx)
+    {
+        var p = fe_platform_thumbnail(path, maxPx, out var length);
+        if (p == IntPtr.Zero) return null;
+        try
+        {
+            var bytes = new byte[checked((int)length)];
+            Marshal.Copy(p, bytes, 0, bytes.Length);
+            return bytes;
+        }
+        finally { fe_platform_free(p); }
+    }
 
     public static string TrashDir
     {

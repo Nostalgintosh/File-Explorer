@@ -9,7 +9,9 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using FileExplorer.Native;
@@ -43,6 +45,24 @@ internal sealed class FoldersFirst(Comparison<Row> compare) : IComparer
     }
 }
 
+/// <summary>
+/// One tab: a folder with its own history, selection and search. The window
+/// has one file list; switching tabs swaps this state in and out of it.
+/// </summary>
+internal sealed class Tab
+{
+    public List<string> History { get; } = [];
+    public int Index = -1;
+    public string Path;
+    public HashSet<string> Selection = [];
+    public string Search = "";
+    public readonly TextBlock Title = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5, MaxWidth = 170, TextTrimming = TextTrimming.CharacterEllipsis };
+    public readonly Image Icon = new() { Width = 16, Height = 16 };
+    public Border Header = null!;
+
+    public Tab(string path) => Path = path;
+}
+
 public sealed class MainWindow : Window
 {
     private static readonly bool IsMac = OperatingSystem.IsMacOS();
@@ -52,15 +72,23 @@ public sealed class MainWindow : Window
     private readonly TextBox _search = new() { Width = 260, Watermark = "Search", VerticalContentAlignment = VerticalAlignment.Center };
     private readonly Button _back, _forward, _up, _refresh;
     private readonly Button _paste;
-    private readonly TextBlock _tabTitle = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5 };
-    private readonly Image _tabIcon = new() { Width = 16, Height = 16 };
+    private readonly List<Tab> _tabs = [];
+    private Tab? _active;
+    private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Bottom };
+    private readonly PreviewPane _preview = new() { IsVisible = false };
+    private readonly ToggleButton _previewToggle = new() { Content = "Preview pane", Padding = new Thickness(10, 4) };
+    private readonly ToggleButton _hiddenToggle = new() { Content = "Hidden items", Padding = new Thickness(10, 4) };
+    private Grid _body = null!;
+    private double _previewWidth = 300;
+    private readonly DispatcherTimer _previewDebounce;
+    private int _loadGeneration;
     private readonly DataGrid _grid;
     private readonly ListBox _sidebar = new();
     private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12 };
     private readonly TextBlock _notice = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 48, 0, 0), Opacity = 0.7, TextWrapping = TextWrapping.Wrap, IsVisible = false };
 
-    private readonly List<string> _history = [];
+    private List<string> _history = [];
     private int _historyIndex = -1;
     private string _path = "/";
     private List<Entry> _entries = [];
@@ -113,8 +141,14 @@ public sealed class MainWindow : Window
             Load(_path, keepSelection: true);
         });
 
+        _previewDebounce = new DispatcherTimer(TimeSpan.FromMilliseconds(90), DispatcherPriority.Background, (_, _) =>
+        {
+            _previewDebounce!.Stop();
+            UpdatePreview();
+        });
+
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
-        Navigate(startPath);
+        NewTab(startPath);
         Opened += (_, _) => _grid.Focus();
     }
 
@@ -122,17 +156,48 @@ public sealed class MainWindow : Window
 
     private Control BuildLayout()
     {
-        // Row 0: title bar with the window's tab. macOS draws the traffic lights at the left.
+        // Row 0: title bar with the tabs. macOS draws the traffic lights at the left.
+        var newTab = new Button
+        {
+            Content = "＋",
+            Width = 30,
+            Height = 28,
+            Padding = new Thickness(0),
+            Margin = new Thickness(4, 0, 0, 2),
+            VerticalAlignment = VerticalAlignment.Bottom,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+        };
+        ToolTip.SetTip(newTab, IsMac ? "New tab (⌘T)" : "New tab (Ctrl+T)");
+        newTab.Click += (_, _) => NewTab(HomeDir);
         var tab = new Border
         {
-            Margin = new Thickness(IsMac ? 84 : 8, 6, 0, 0),
-            Padding = new Thickness(12, 0, 16, 0),
-            CornerRadius = new CornerRadius(8, 8, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _tabIcon, _tabTitle } },
-            IsHitTestVisible = false,
+            Padding = new Thickness(IsMac ? 84 : 8, 6, 8, 0),
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _tabStrip, newTab } },
         };
-        tab.Bind(Border.BackgroundProperty, tab.GetResourceObservable("SystemControlBackgroundChromeMediumLowBrush"));
+        // The strip is a shade darker than the toolbar, so the current tab reads as part of it.
+        tab.Bind(Border.BackgroundProperty, tab.GetResourceObservable("SystemControlBackgroundChromeMediumBrush"));
+        // Its empty space still moves the window, and a double-click zooms it, like a title bar.
+        tab.PointerPressed += (_, e) =>
+        {
+            if (e.Source != tab || !e.GetCurrentPoint(tab).Properties.IsLeftButtonPressed) return;
+            if (e.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            else BeginMoveDrag(e);
+        };
+        Styles.Add(new Style(x => x.OfType<Border>().Class("tab"))
+        {
+            Setters = { new Setter(Border.BackgroundProperty, Brushes.Transparent) },
+        });
+        Styles.Add(new Style(x => x.OfType<Border>().Class("tab").Class(":pointerover"))
+        {
+            Setters = { new Setter(Border.BackgroundProperty, new SolidColorBrush(Colors.Gray, 0.18)) },
+        });
+        Styles.Add(new Style(x => x.OfType<Border>().Class("tab").Class("active"))
+        {
+            Setters = { new Setter(Border.BackgroundProperty, new DynamicResourceExtension("SystemControlBackgroundChromeMediumLowBrush")) },
+        });
 
         // Row 1: navigation and the address/search boxes.
         var nav = new Grid
@@ -168,12 +233,20 @@ public sealed class MainWindow : Window
                 CommandButton("Properties", ShowProperties),
             },
         };
-        var hidden = new ToggleButton { Content = "Hidden items", Padding = new Thickness(10, 4), HorizontalAlignment = HorizontalAlignment.Right };
-        hidden.IsCheckedChanged += (_, _) => { _showHidden = hidden.IsChecked == true; Load(_path, keepSelection: true); };
+        _hiddenToggle.IsCheckedChanged += (_, _) => { _showHidden = _hiddenToggle.IsChecked == true; Load(_path, keepSelection: true); };
+        _previewToggle.IsCheckedChanged += (_, _) => ShowPreviewPane(_previewToggle.IsChecked == true);
+        ToolTip.SetTip(_previewToggle, IsMac ? "Preview pane (⌥P)" : "Preview pane (Alt+P)");
+        ToolTip.SetTip(_hiddenToggle, IsMac ? "Hidden items (⌘⇧.)" : "Hidden items (Ctrl+Shift+.)");
+        var toggles = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 4,
+            Margin = new Thickness(0, 0, 8, 6),
+            Children = { _previewToggle, _hiddenToggle },
+        };
         var commandRow = new DockPanel { LastChildFill = true };
-        DockPanel.SetDock(hidden, Dock.Right);
-        hidden.Margin = new Thickness(0, 0, 8, 6);
-        commandRow.Children.Add(hidden);
+        DockPanel.SetDock(toggles, Dock.Right);
+        commandRow.Children.Add(toggles);
         commandRow.Children.Add(commands);
 
         // Row 3: navigation pane | file list.
@@ -197,13 +270,21 @@ public sealed class MainWindow : Window
         var listBorder = new Border { CornerRadius = new CornerRadius(8, 0, 0, 0), ClipToBounds = true, Child = listHost };
         listBorder.Bind(Border.BackgroundProperty, listBorder.GetResourceObservable("SystemRegionBrush"));
 
-        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("220,4,*") };
+        // Navigation pane | list | preview pane (the last two columns are 0 wide until shown).
+        var body = _body = new Grid { ColumnDefinitions = new ColumnDefinitions("220,4,*,0,0") };
         var splitter = new GridSplitter { Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
+        var previewSplitter = new GridSplitter { Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
+        _preview.Bind(Border.BackgroundProperty, _preview.GetResourceObservable("SystemRegionBrush"));
+        _preview.CornerRadius = new CornerRadius(0, 8, 0, 0);
         Grid.SetColumn(splitter, 1);
         Grid.SetColumn(listBorder, 2);
+        Grid.SetColumn(previewSplitter, 3);
+        Grid.SetColumn(_preview, 4);
         body.Children.Add(_sidebar);
         body.Children.Add(splitter);
         body.Children.Add(listBorder);
+        body.Children.Add(previewSplitter);
+        body.Children.Add(_preview);
 
         // Row 4: status bar.
         var status = new DockPanel { Margin = new Thickness(12, 4), Height = 22 };
@@ -292,7 +373,18 @@ public sealed class MainWindow : Window
         {
             if (e.Source is Visual v && v.FindAncestorOfType<DataGridRow>() is not null) OpenSelection();
         };
-        grid.SelectionChanged += (_, _) => UpdateStatus();
+        grid.SelectionChanged += (_, _) => { UpdateStatus(); SchedulePreview(); };
+        // Middle-click a folder: open it in a new tab behind this one, as Explorer does.
+        grid.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(grid).Properties.IsMiddleButtonPressed) return;
+            if (e.Source is Visual v && v.FindAncestorOfType<DataGridRow>()?.DataContext is Row { Entry.IsDir: true } row
+                && Formatting.Family(row.Entry) == "folder")
+            {
+                e.Handled = true;
+                NewTab(row.Entry.Path, activate: false);
+            }
+        }, RoutingStrategies.Tunnel);
         grid.ContextRequested += (_, e) =>
         {
             grid.ContextMenu = Selected().Count > 0 ? ItemMenu() : BackgroundMenu();
@@ -466,18 +558,25 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>Read <paramref name="path"/> off the UI thread and show it.</summary>
-    private async void Load(string path, bool keepSelection)
+    private async void Load(string path, bool keepSelection, HashSet<string>? select = null)
     {
-        var keep = keepSelection ? Selected().Select(e => e.Path).ToHashSet() : [];
+        var keep = select ?? (keepSelection ? Selected().Select(e => e.Path).ToHashSet() : []);
         var showHidden = _showHidden;
+        var generation = ++_loadGeneration;
         var listing = await Task.Run(() => Core.ListDir(path, showHidden));
+        // A newer navigation, or a switch to another tab, superseded this one.
+        if (generation != _loadGeneration || _active is null) return;
 
         _path = listing.Path;
         _entries = listing.Entries;
         _address.Text = _path;
-        _tabTitle.Text = TitleFor(_path);
-        _tabIcon.Source = Icons.Get("folders/folder");
-        Title = $"{TitleFor(_path)} — File Explorer";
+        var place = PlaceFor(_path);
+        var title = place?.Name ?? TitleFor(_path);
+        _active.Path = _path;
+        _active.Title.Text = title;
+        _active.Icon.Source = place?.Icon ?? Icons.Get("folders/folder");
+        ToolTip.SetTip(_active.Header, _path);
+        Title = $"{title} — File Explorer";
         _back.IsEnabled = _historyIndex > 0;
         _forward.IsEnabled = _historyIndex < _history.Count - 1;
         _up.IsEnabled = _path != "/";
@@ -492,14 +591,157 @@ public sealed class MainWindow : Window
         ApplyFilter(keep);
         Watch(_path);
         Notice("");
+        SchedulePreview();
     }
 
-    private string TitleFor(string path)
+    private static string TitleFor(string path)
     {
         if (path == Platform.TrashDir) return "Recycle Bin";
         if (path == "/") return "Macintosh HD";
-        var place = Places().FirstOrDefault(p => !p.Separator && p.Path == path);
-        return place?.Name ?? Path.GetFileName(path);
+        return Path.GetFileName(path);
+    }
+
+    private Place? PlaceFor(string path) =>
+        (_sidebar.ItemsSource as IEnumerable<Place>)?.FirstOrDefault(p => !p.Separator && p.Path == path);
+
+    private static string HomeDir => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    /* ============================================================== tabs */
+
+    private void NewTab(string path, bool activate = true)
+    {
+        var tab = new Tab(path);
+        tab.Title.Text = TitleFor(path);
+        tab.Icon.Source = Icons.Get("folders/folder");
+        tab.Header = TabHeader(tab);
+        ToolTip.SetTip(tab.Header, path);
+        // New tabs open beside the current one.
+        int at = _active is null ? _tabs.Count : _tabs.IndexOf(_active) + 1;
+        _tabs.Insert(at, tab);
+        _tabStrip.Children.Insert(at, tab.Header);
+        if (activate || _active is null) Activate(tab);
+        else Notice($"Opened “{tab.Title.Text}” in a new tab.");
+    }
+
+    private Border TabHeader(Tab tab)
+    {
+        var close = new Button
+        {
+            Content = "✕",
+            FontSize = 10,
+            Width = 22,
+            Height = 22,
+            Padding = new Thickness(0),
+            Margin = new Thickness(6, 0, 0, 0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(close, IsMac ? "Close tab (⌘W)" : "Close tab (Ctrl+W)");
+        close.Click += (_, e) => { e.Handled = true; CloseTab(tab); };
+
+        var content = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(close, Dock.Right);
+        content.Children.Add(close);
+        content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { tab.Icon, tab.Title } });
+
+        var header = new Border
+        {
+            Height = 34,
+            MinWidth = 140,
+            Padding = new Thickness(12, 0, 6, 0),
+            CornerRadius = new CornerRadius(8, 8, 0, 0),
+            Child = content,
+            Classes = { "tab" },
+        };
+        header.PointerPressed += (_, e) =>
+        {
+            var point = e.GetCurrentPoint(header).Properties;
+            if (point.IsMiddleButtonPressed) CloseTab(tab);
+            else if (point.IsLeftButtonPressed) Activate(tab);
+            e.Handled = true;
+        };
+        return header;
+    }
+
+    /// <summary>Put the current tab's state away and bring <paramref name="tab"/>'s in.</summary>
+    private void Activate(Tab tab)
+    {
+        if (_active == tab) return;
+        if (_active is not null)
+        {
+            _active.Index = _historyIndex;
+            _active.Path = _path;
+            _active.Selection = Selected().Select(e => e.Path).ToHashSet();
+            _active.Search = _search.Text ?? "";
+        }
+        _active = tab;
+        foreach (var t in _tabs) t.Header.Classes.Set("active", t == tab);
+        _history = tab.History;
+        _historyIndex = tab.Index;
+
+        if (tab.History.Count == 0)
+        {
+            Navigate(tab.Path);
+            return;
+        }
+        _search.Text = tab.Search;
+        Load(tab.Path, keepSelection: false, select: tab.Selection);
+    }
+
+    private void CloseTab(Tab? tab)
+    {
+        if (tab is null) return;
+        if (_tabs.Count == 1)
+        {
+            Close();
+            return;
+        }
+        int index = _tabs.IndexOf(tab);
+        _tabs.RemoveAt(index);
+        _tabStrip.Children.Remove(tab.Header);
+        if (tab == _active)
+        {
+            _active = null;   // nothing to save: the tab is gone
+            Activate(_tabs[Math.Min(index, _tabs.Count - 1)]);
+        }
+    }
+
+    private void CycleTab(int step)
+    {
+        if (_active is null || _tabs.Count < 2) return;
+        int i = (_tabs.IndexOf(_active) + step + _tabs.Count) % _tabs.Count;
+        Activate(_tabs[i]);
+    }
+
+    /* ======================================================= preview pane */
+
+    private void ShowPreviewPane(bool show)
+    {
+        var columns = _body.ColumnDefinitions;
+        if (!show && columns[4].ActualWidth > 0) _previewWidth = columns[4].ActualWidth;
+        columns[3].Width = new GridLength(show ? 4 : 0);
+        columns[4].Width = new GridLength(show ? _previewWidth : 0);
+        columns[4].MinWidth = show ? 200 : 0;
+        _preview.IsVisible = show;
+        if (show) UpdatePreview();
+    }
+
+    private void SchedulePreview()
+    {
+        if (!_preview.IsVisible) return;
+        _previewDebounce.Stop();
+        _previewDebounce.Start();
+    }
+
+    private void UpdatePreview()
+    {
+        if (!_preview.IsVisible) return;
+        var folder = Core.Stat(_path).Entry;
+        if (folder is not null && PlaceFor(_path) is { } place) folder = folder with { Name = place.Name };
+        _preview.Show(Selected(), folder, _showHidden);
     }
 
     private void SyncSidebar()
@@ -741,6 +983,8 @@ public sealed class MainWindow : Window
             menu.Items.Add(mi);
         }
         Add("Open", OpenSelection, "Enter");
+        if (items.All(e => Formatting.Family(e) == "folder"))
+            Add("Open in new tab", () => { foreach (var e in items) NewTab(e.Path, activate: items.Count == 1); });
         menu.Items.Add(new Separator());
         Add("Cut", () => CopySelection(cut: true), IsMac ? "Cmd+X" : "Ctrl+X");
         Add("Copy", () => CopySelection(cut: false), IsMac ? "Cmd+C" : "Ctrl+C");
@@ -799,13 +1043,31 @@ public sealed class MainWindow : Window
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        // While typing in the address bar, search box or a dialog, keys edit text.
-        if (e.Source is TextBox) return;
         var mods = e.KeyModifiers;
         bool cmd = mods.HasFlag(Cmd);
         bool shift = mods.HasFlag(KeyModifiers.Shift);
 
         void Do(Action a) { e.Handled = true; a(); }
+
+        // Tabs work from anywhere, text fields included.
+        switch (e.Key)
+        {
+            case Key.T when cmd && !shift: Do(() => NewTab(HomeDir)); return;
+            case Key.W when cmd && !shift: Do(() => CloseTab(_active)); return;
+            case Key.Tab when mods.HasFlag(KeyModifiers.Control): Do(() => CycleTab(shift ? -1 : 1)); return;
+            case Key.OemCloseBrackets when cmd && shift: Do(() => CycleTab(1)); return;
+            case Key.OemOpenBrackets when cmd && shift: Do(() => CycleTab(-1)); return;
+            case >= Key.D1 and <= Key.D9 when cmd && !shift:
+                int n = e.Key == Key.D9 ? _tabs.Count - 1 : e.Key - Key.D1;
+                if (n < _tabs.Count) Do(() => Activate(_tabs[n]));
+                return;
+            case Key.P when mods == KeyModifiers.Alt || cmd && mods.HasFlag(KeyModifiers.Alt):
+                Do(() => _previewToggle.IsChecked = !_preview.IsVisible);
+                return;
+        }
+
+        // While typing in the address bar, search box or a dialog, keys edit text.
+        if (e.Source is TextBox) return;
 
         switch (e.Key)
         {
@@ -832,7 +1094,7 @@ public sealed class MainWindow : Window
             case Key.V when cmd: Do(Paste); return;
             case Key.I when cmd: Do(ShowProperties); return;
             case Key.OemPeriod when cmd && shift:
-                Do(() => { _showHidden = !_showHidden; Load(_path, keepSelection: true); });
+                Do(() => _hiddenToggle.IsChecked = !_showHidden);
                 return;
         }
     }

@@ -5,6 +5,9 @@
 
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
+#import <ImageIO/ImageIO.h>
+#import <QuickLookThumbnailing/QuickLookThumbnailing.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <cstdlib>
 #include <cstring>
@@ -38,7 +41,7 @@ std::string describe(NSError *error, const char *fallback) {
 
 extern "C" {
 
-void fe_platform_free(char *s) { std::free(s); }
+void fe_platform_free(void *p) { std::free(p); }
 
 char *fe_platform_trash(const char *path) {
     @autoreleasepool {
@@ -108,6 +111,53 @@ char *fe_platform_trash_dir(void) {
                                                                error:nil];
         NSString *path = trash.path ?: [NSHomeDirectory() stringByAppendingPathComponent:@".Trash"];
         return owned(path.UTF8String ?: "");
+    }
+}
+
+unsigned char *fe_platform_thumbnail(const char *path, int max_px, size_t *out_len) {
+    if (out_len) *out_len = 0;
+    if (!out_len || max_px <= 0) return nullptr;
+    @autoreleasepool {
+        NSURL *url = url_for(path);
+        if (!url) return nullptr;
+        // Quick Look renders at max_px in pixels: scale 1 keeps the numbers literal.
+        QLThumbnailGenerationRequest *request = [[QLThumbnailGenerationRequest alloc]
+              initWithFileAtURL:url
+                           size:CGSizeMake(max_px, max_px)
+                          scale:1.0
+            representationTypes:QLThumbnailGenerationRequestRepresentationTypeThumbnail];
+        __block CGImageRef image = nullptr;
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        [QLThumbnailGenerator.sharedGenerator
+            generateBestRepresentationForRequest:request
+                               completionHandler:^(QLThumbnailRepresentation *rep, NSError *) {
+                                 if (rep.CGImage) image = CGImageRetain(rep.CGImage);
+                                 dispatch_semaphore_signal(done);
+                               }];
+        if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC)) != 0) {
+            // Too slow (a huge video, a stalled network volume): give up quietly.
+            [QLThumbnailGenerator.sharedGenerator cancelRequest:request];
+            return nullptr;
+        }
+        if (!image) return nullptr;
+
+        NSMutableData *png = [NSMutableData data];
+        CGImageDestinationRef dest = CGImageDestinationCreateWithData(
+            (__bridge CFMutableDataRef)png, (__bridge CFStringRef)UTTypePNG.identifier, 1, nullptr);
+        bool ok = false;
+        if (dest) {
+            CGImageDestinationAddImage(dest, image, nullptr);
+            ok = CGImageDestinationFinalize(dest);
+            CFRelease(dest);
+        }
+        CGImageRelease(image);
+        if (!ok || png.length == 0) return nullptr;
+
+        auto *bytes = static_cast<unsigned char *>(std::malloc(png.length));
+        if (!bytes) return nullptr;
+        std::memcpy(bytes, png.bytes, png.length);
+        *out_len = png.length;
+        return bytes;
     }
 }
 

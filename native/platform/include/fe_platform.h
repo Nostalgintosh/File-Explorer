@@ -16,12 +16,13 @@
 #define FE_PLATFORM_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void fe_platform_free(char *s);
+void fe_platform_free(void *p);
 
 /* Move one item to the Trash. Finder's Put Back works afterwards.
  * NULL on success, else an error sentence. */
@@ -39,6 +40,13 @@ char *fe_platform_open_terminal(const char *dir);
 
 /* The current user's Trash folder (~/.Trash). Free with fe_platform_free. */
 char *fe_platform_trash_dir(void);
+
+/* A Quick Look thumbnail of any file (PDF, video, document, image…) as PNG
+ * bytes no larger than max_px on either side. Blocks for up to a few seconds,
+ * so call it off the UI thread. NULL when there is no thumbnail; otherwise
+ * *out_len is the byte count and the caller frees the buffer with
+ * fe_platform_free. */
+unsigned char *fe_platform_thumbnail(const char *path, int max_px, size_t *out_len);
 
 #ifdef __cplusplus
 }
