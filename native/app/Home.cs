@@ -274,6 +274,15 @@ public sealed class HomeView : Border
 
     public int Count => _rows.Count;
 
+    public void SelectAll() => _list.SelectAll();
+    public void SelectNone() => _list.UnselectAll();
+    public void InvertSelection()
+    {
+        var selected = _list.SelectedItems?.OfType<HomeRow>().ToHashSet() ?? [];
+        _list.UnselectAll();
+        foreach (var row in _rows.Where(r => !selected.Contains(r))) _list.SelectedItems?.Add(row);
+    }
+
     public List<Entry> Selected() => _list.SelectedItems?.OfType<HomeRow>().Select(r => r.Entry).ToList() ?? [];
 
     /// <summary>Switch the pill and reload.</summary>

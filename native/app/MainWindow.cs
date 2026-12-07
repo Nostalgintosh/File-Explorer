@@ -3,7 +3,9 @@ using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Platform.Storage;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
@@ -75,13 +77,15 @@ public sealed class MainWindow : Window
     private readonly TextBox _search = new() { Width = 260, Watermark = "Search", VerticalContentAlignment = VerticalAlignment.Center, InnerRightContent = new Border { Margin = new Thickness(0, 0, 10, 0), Opacity = 0.7, Child = Glyphs.Icon("search") } };
     private readonly Button _back, _forward, _up, _refresh;
     private readonly Button _paste;
+    /// <summary>Commands that act on the selection, dimmed when nothing is selected.</summary>
+    private readonly List<Button> _selectionCommands = [];
+    private readonly Settings _settings = Settings.Load();
     private readonly List<Tab> _tabs = [];
     private Tab? _active;
     private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Bottom };
     private readonly PreviewPane _preview = new() { IsVisible = false };
     private readonly HomeView _home = new() { IsVisible = false };
-    private readonly ToggleButton _previewToggle = new() { Content = Glyphs.Labelled("previewPane", "Preview pane"), Padding = new Thickness(10, 4) };
-    private readonly ToggleButton _hiddenToggle = new() { Content = Glyphs.Labelled("view", "Hidden items"), Padding = new Thickness(10, 4) };
+    private readonly ToggleButton _previewToggle = new() { Content = Glyphs.Labelled("previewPane", "Preview pane"), Padding = new Thickness(10, 4), Height = 32, Background = Brushes.Transparent, BorderThickness = new Thickness(0), CornerRadius = new CornerRadius(4) };
     private Grid _body = null!;
     private double _previewWidth = 300;
     private readonly DispatcherTimer _previewDebounce;
@@ -122,7 +126,7 @@ public sealed class MainWindow : Window
         _forward = NavButton("forward", "Forward (⌘])", Forward);
         _up = NavButton("up", "Up to parent (⌘↑)", Up);
         _refresh = NavButton("refresh", "Refresh (⌘R)", () => Load(_path, keepSelection: true));
-        _paste = CommandButton("paste", "Paste", Paste);
+        _paste = IconCommand("paste", "Paste", IsMac ? "⌘V" : "Ctrl+V", Paste, forSelection: false);
 
         _grid = BuildGrid();
         Content = BuildLayout();
@@ -156,8 +160,16 @@ public sealed class MainWindow : Window
         });
 
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
+        // Last session's view choices.
+        _showHidden = _settings.ShowHidden;
+        ApplyTheme(_settings.Theme);
+        if (_settings.PreviewPane) _previewToggle.IsChecked = true;
         NewTab(startPath);
-        Opened += (_, _) => FocusList();
+        Opened += (_, _) =>
+        {
+            FocusList();
+            SetSort(_settings.SortKey, _settings.SortAscending, save: false);
+        };
     }
 
     /* ============================================================ layout */
@@ -187,7 +199,7 @@ public sealed class MainWindow : Window
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _tabStrip, newTab } },
         };
         // The strip is a shade darker than the toolbar, so the current tab reads as part of it.
-        tab.Bind(Border.BackgroundProperty, tab.GetResourceObservable("SystemControlBackgroundChromeMediumBrush"));
+        tab.Bind(Border.BackgroundProperty, tab.GetResourceObservable("FeChrome"));
         // Its empty space still moves the window, and a double-click zooms it, like a title bar.
         tab.PointerPressed += (_, e) =>
         {
@@ -201,11 +213,11 @@ public sealed class MainWindow : Window
         });
         Styles.Add(new Style(x => x.OfType<Border>().Class("tab").Class(":pointerover"))
         {
-            Setters = { new Setter(Border.BackgroundProperty, new SolidColorBrush(Colors.Gray, 0.18)) },
+            Setters = { new Setter(Border.BackgroundProperty, new DynamicResourceExtension("FeSubtle")) },
         });
         Styles.Add(new Style(x => x.OfType<Border>().Class("tab").Class("active"))
         {
-            Setters = { new Setter(Border.BackgroundProperty, new DynamicResourceExtension("SystemControlBackgroundChromeMediumLowBrush")) },
+            Setters = { new Setter(Border.BackgroundProperty, new DynamicResourceExtension("FeCard")) },
         });
 
         // Row 1: navigation and the address/search boxes.
@@ -215,6 +227,12 @@ public sealed class MainWindow : Window
             Margin = new Thickness(8, 6, 8, 6),
         };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { _back, _forward, _up, _refresh } };
+        foreach (var box in new[] { _address, _search })
+        {
+            box.Bind(TextBox.BackgroundProperty, box.GetResourceObservable("FeControl"));
+            box.CornerRadius = new CornerRadius(4);
+            box.MinHeight = 32;
+        }
         Grid.SetColumn(_address, 1);
         _address.Margin = new Thickness(8, 0);
         Grid.SetColumn(_search, 2);
@@ -222,38 +240,44 @@ public sealed class MainWindow : Window
         nav.Children.Add(_address);
         nav.Children.Add(_search);
 
-        // Row 2: the command bar.
+        // Row 2: the command bar — New ▾ | cut copy paste rename share delete | Sort ▾ View ▾ | ⋯
         var commands = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            Spacing = 4,
+            Spacing = 2,
             Margin = new Thickness(8, 0, 8, 6),
             Children =
             {
-                CommandButton("newItem", "New folder", NewFolder),
+                DropCommand("newItem", "New", NewSpecs),
                 Divider(),
-                CommandButton("cut", "Cut", () => CopySelection(cut: true)),
-                CommandButton("copy", "Copy", () => CopySelection(cut: false)),
+                IconCommand("cut", "Cut", IsMac ? "⌘X" : "Ctrl+X", () => CopySelection(cut: true)),
+                IconCommand("copy", "Copy", IsMac ? "⌘C" : "Ctrl+C", () => CopySelection(cut: false)),
                 _paste,
-                CommandButton("rename", "Rename", Rename),
-                CommandButton("delete", "Delete", () => Delete(permanent: false)),
+                IconCommand("rename", "Rename", "F2", Rename),
+                IconCommand("share", "Share", null, Share),
+                IconCommand("delete", "Delete", IsMac ? "⌘⌫" : "Delete", () => Delete(permanent: false)),
                 Divider(),
-                CommandButton("terminal", "Open in Terminal", OpenTerminal),
-                CommandButton("properties", "Properties", ShowProperties),
+                DropCommand("sort", "Sort", SortSpecs),
+                DropCommand("view", "View", ViewSpecs),
+                Divider(),
+                DropCommand("ellipsis", null, OverflowSpecs, tip: "See more"),
             },
         };
-        _hiddenToggle.IsCheckedChanged += (_, _) => { _showHidden = _hiddenToggle.IsChecked == true; Load(_path, keepSelection: true); };
-        _previewToggle.IsCheckedChanged += (_, _) => ShowPreviewPane(_previewToggle.IsChecked == true);
+        _previewToggle.IsCheckedChanged += (_, _) =>
+        {
+            ShowPreviewPane(_previewToggle.IsChecked == true);
+            if (_settings.PreviewPane == (_previewToggle.IsChecked == true)) return;
+            _settings.PreviewPane = _previewToggle.IsChecked == true;
+            _settings.Save();
+        };
         AutomationProperties.SetName(_previewToggle, "Preview pane");
-        AutomationProperties.SetName(_hiddenToggle, "Hidden items");
         ToolTip.SetTip(_previewToggle, IsMac ? "Preview pane (⌥P)" : "Preview pane (Alt+P)");
-        ToolTip.SetTip(_hiddenToggle, IsMac ? "Hidden items (⌘⇧.)" : "Hidden items (Ctrl+Shift+.)");
         var toggles = new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
             Margin = new Thickness(0, 0, 8, 6),
-            Children = { _previewToggle, _hiddenToggle },
+            Children = { _previewToggle },
         };
         var commandRow = new DockPanel { LastChildFill = true };
         DockPanel.SetDock(toggles, Dock.Right);
@@ -264,29 +288,76 @@ public sealed class MainWindow : Window
         _sidebar.ItemsSource = Places();
         _sidebar.ItemTemplate = new FuncDataTemplate<Place>((place, _) => place is null ? new Panel() : place.Separator
             ? new Separator { Margin = new Thickness(0, 4), IsHitTestVisible = false }
-            : new StackPanel
+            : new Panel
             {
-                Orientation = Orientation.Horizontal,
-                Spacing = 10,
                 Children =
                 {
-                    new Image { Source = place.Icon, Width = 16, Height = 16 },
-                    new TextBlock { Text = place.Name, VerticalAlignment = VerticalAlignment.Center },
+                    // Explorer's selection marker: a short accent bar at the row's left edge.
+                    new Border
+                    {
+                        Width = 3,
+                        Height = 16,
+                        CornerRadius = new CornerRadius(1.5),
+                        HorizontalAlignment = HorizontalAlignment.Left,
+                        Margin = new Thickness(-10, 0, 0, 0),
+                        [!Border.BackgroundProperty] = new DynamicResourceExtension("FeAccent"),
+                        [!IsVisibleProperty] = new Binding(nameof(ListBoxItem.IsSelected)) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor) { AncestorType = typeof(ListBoxItem) } },
+                    },
+                    new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 10,
+                        Children =
+                        {
+                            new Image { Source = place.Icon, Width = 16, Height = 16 },
+                            new TextBlock { Text = place.Name, VerticalAlignment = VerticalAlignment.Center },
+                        },
+                    },
                 },
             });
+        // Selection is a quiet fill, not the accent block Fluent uses by default.
+        foreach (var state in new[] { ":pointerover", ":selected", ":selected:pointerover", ":selected:focus" })
+        {
+            _sidebar.Styles.Add(new Style(x =>
+            {
+                var sel = x.OfType<ListBoxItem>();
+                foreach (var c in state.Split(':', StringSplitOptions.RemoveEmptyEntries)) sel = sel.Class(":" + c);
+                return sel.Template().OfType<ContentPresenter>();
+            })
+            {
+                Setters =
+                {
+                    new Setter(ContentPresenter.BackgroundProperty, new DynamicResourceExtension("FeSubtle")),
+                    new Setter(ContentPresenter.ForegroundProperty, new DynamicResourceExtension("SystemControlForegroundBaseHighBrush")),
+                },
+            });
+        }
+        _sidebar.Styles.Add(new Style(x => x.OfType<ListBoxItem>())
+        {
+            Setters =
+            {
+                new Setter(ListBoxItem.CornerRadiusProperty, new CornerRadius(4)),
+                new Setter(ListBoxItem.PaddingProperty, new Thickness(12, 7)),
+                new Setter(ListBoxItem.MarginProperty, new Thickness(4, 1)),
+            },
+        });
         _sidebar.Background = Brushes.Transparent;
         _sidebar.Margin = new Thickness(4, 4, 0, 4);
 
         var listHost = new Panel { Children = { _grid, _empty, _home } };
-        var listBorder = new Border { CornerRadius = new CornerRadius(8, 0, 0, 0), ClipToBounds = true, Child = listHost };
-        listBorder.Bind(Border.BackgroundProperty, listBorder.GetResourceObservable("SystemRegionBrush"));
+        // Content sits on its own card, as in the HTML/CSS version.
+        var listBorder = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), ClipToBounds = true, Child = listHost };
+        listBorder.Bind(Border.BackgroundProperty, listBorder.GetResourceObservable("FeContent"));
+        listBorder.Bind(Border.BorderBrushProperty, listBorder.GetResourceObservable("FeDivider"));
 
         // Navigation pane | list | preview pane (the last two columns are 0 wide until shown).
-        var body = _body = new Grid { ColumnDefinitions = new ColumnDefinitions("220,4,*,0,0") };
+        var body = _body = new Grid { ColumnDefinitions = new ColumnDefinitions("220,4,*,0,0"), Margin = new Thickness(0, 0, 8, 0) };
         var splitter = new GridSplitter { Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
         var previewSplitter = new GridSplitter { Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
-        _preview.Bind(Border.BackgroundProperty, _preview.GetResourceObservable("SystemRegionBrush"));
-        _preview.CornerRadius = new CornerRadius(0, 8, 0, 0);
+        _preview.Bind(Border.BackgroundProperty, _preview.GetResourceObservable("FeContent"));
+        _preview.Bind(Border.BorderBrushProperty, _preview.GetResourceObservable("FeDivider"));
+        _preview.BorderThickness = new Thickness(1);
+        _preview.CornerRadius = new CornerRadius(8);
         Grid.SetColumn(splitter, 1);
         Grid.SetColumn(listBorder, 2);
         Grid.SetColumn(previewSplitter, 3);
@@ -318,7 +389,7 @@ public sealed class MainWindow : Window
 
         // A faint tint over the window material, so text stays legible on any wallpaper.
         var chrome = new Border { Child = root };
-        chrome.Bind(Border.BackgroundProperty, chrome.GetResourceObservable("SystemControlBackgroundChromeMediumLowBrush"));
+        chrome.Bind(Border.BackgroundProperty, chrome.GetResourceObservable("FeChrome"));
         chrome.Opacity = 1;
         return chrome;
     }
@@ -407,6 +478,7 @@ public sealed class MainWindow : Window
     {
         var b = new Button
         {
+            Classes = { "flat" },
             Content = Glyphs.Icon(glyph),
             Width = 34,
             Height = 30,
@@ -423,21 +495,48 @@ public sealed class MainWindow : Window
         return b;
     }
 
-    private static Button CommandButton(string glyph, string text, Action action)
+    private static Button FlatButton(object content, string name) => new()
     {
-        var b = new Button
-        {
-            Content = Glyphs.Labelled(glyph, text),
-            [AutomationProperties.NameProperty] = text,
-            Padding = new Thickness(10, 4),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-        };
+        Classes = { "flat" },
+        Content = content,
+        Height = 32,
+        Padding = new Thickness(10, 0),
+        Background = Brushes.Transparent,
+        BorderThickness = new Thickness(0),
+        CornerRadius = new CornerRadius(4),
+        VerticalContentAlignment = VerticalAlignment.Center,
+        [AutomationProperties.NameProperty] = name,
+    };
+
+    /// <summary>An icon-only command, named in its tooltip (the old command bar's middle group).</summary>
+    private Button IconCommand(string glyph, string name, string? accel, Action action, bool forSelection = true)
+    {
+        var b = FlatButton(Glyphs.Icon(glyph), name);
+        b.Width = 36;
+        b.Padding = new Thickness(0);
+        b.HorizontalContentAlignment = HorizontalAlignment.Center;
+        ToolTip.SetTip(b, accel is null ? name : $"{name} ({accel})");
         b.Click += (_, _) => action();
+        if (forSelection) _selectionCommands.Add(b);
         return b;
     }
 
-    private static Control Divider() => new Border { Width = 1, Margin = new Thickness(4, 6), Background = new SolidColorBrush(Colors.Gray, 0.35) };
+    /// <summary>A command that opens a menu: glyph, label and a small chevron (New ▾, Sort ▾, View ▾).</summary>
+    private static Button DropCommand(string glyph, string? text, Func<IEnumerable<Spec?>> specs, string? tip = null)
+    {
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Glyphs.Icon(glyph) } };
+        if (text is not null)
+        {
+            content.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+            content.Children.Add(new Border { Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center, Child = Glyphs.Icon("chevronDown", 12) });
+        }
+        var b = FlatButton(content, text ?? tip ?? glyph);
+        if (tip is not null) ToolTip.SetTip(b, tip);
+        b.Click += (_, _) => Menus.OpenBelow(b, specs());
+        return b;
+    }
+
+    private static Control Divider() => new Border { Width = 1, Margin = new Thickness(6, 8), [!Border.BackgroundProperty] = new DynamicResourceExtension("FeDivider") };
 
     private static List<Place> Places()
     {
@@ -1128,118 +1227,273 @@ public sealed class MainWindow : Window
 
     /* ============================================================= menus */
 
-    /// <summary>The glyph beside a menu command, as the Electron menus show them.</summary>
-    private static Control? MenuIcon(string text)
-    {
-        var glyph = text switch
-        {
-            "Open in new tab" => "newTab",
-            "Open file location" or "Reveal in Finder" or "Show in file manager" => "folder",
-            "Cut" => "cut",
-            "Copy" => "copy",
-            "Paste" => "paste",
-            "Add to Favorites" or "Remove from Favorites" => "star",
-            "Extract All…" or "Compress to ZIP file" => "compress",
-            "Copy as path" => "document",
-            "Create shortcut" => "shortcut",
-            "Delete" or "Delete permanently…" => "delete",
-            "Properties" => "properties",
-            "Refresh" => "refresh",
-            "Open in Terminal" => "terminal",
-            "New folder" => "newItem",
-            "New text document" => "document",
-            "Clear recent files" => "history",
-            "About File Explorer" => "info",
-            _ when text.StartsWith("Rename") => "rename",
-            _ => null,
-        };
-        return glyph is null ? null : Glyphs.Icon(glyph);
-    }
+    /// <summary>Accelerator text in the platform's own notation.</summary>
+    private static string Mod(string key) => IsMac ? "⌘" + key : "Ctrl+" + key;
+    private static string ModShift(string key) => IsMac ? "⇧⌘" + key : "Ctrl+Shift+" + key;
 
-    private ContextMenu ItemMenu()
+    private ContextMenu ItemMenu() => Menus.Build(ItemSpecs());
+    private ContextMenu BackgroundMenu() => Menus.Build(BackgroundSpecs());
+
+    /// <summary>A file or folder's menu (menudefs.js fileMenu).</summary>
+    private IEnumerable<Spec?> ItemSpecs()
     {
         var items = Selected();
         var single = items.Count == 1 ? items[0] : null;
-        var menu = new ContextMenu();
-        void Add(string text, Action action, string? gesture = null, bool enabled = true)
-        {
-            var mi = new MenuItem { Header = text, Icon = MenuIcon(text), IsEnabled = enabled, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture) };
-            mi.Click += (_, _) => action();
-            menu.Items.Add(mi);
-        }
-        Add("Open", OpenSelection, "Enter");
-        if (OnHome && single is not null) Add("Open file location", () => OpenLocation(single));
-        if (items.All(e => Formatting.Family(e) == "folder"))
-            Add("Open in new tab", () => { foreach (var e in items) NewTab(e.Path, activate: items.Count == 1); });
-        menu.Items.Add(new Separator());
-        Add("Cut", () => CopySelection(cut: true), IsMac ? "Cmd+X" : "Ctrl+X");
-        Add("Copy", () => CopySelection(cut: false), IsMac ? "Cmd+C" : "Ctrl+C");
-        Add("Paste", Paste, IsMac ? "Cmd+V" : "Ctrl+V", _clipboard.Paths.Count > 0);
-        menu.Items.Add(new Separator());
-        var favorites = items.All(e => Core.Home.IsFavorite(e.Path));
-        Add(favorites ? "Remove from Favorites" : "Add to Favorites", () => ToggleFavorites(items));
-        if (!OnHome && single is { IsDir: false, Ext: "zip" }) Add("Extract All…", Extract);
-        if (!OnHome) Add("Compress to ZIP file", Compress);
-        Add("Copy as path", CopyPath, IsMac ? "Cmd+Shift+C" : "Ctrl+Shift+C");
-        if (!OnHome) Add("Create shortcut", () =>
-        {
-            foreach (var e in items)
-            {
-                var r = Core.CreateShortcut(e.Path, _path);
-                if (!r.Ok) Notice(r.Error!, error: true);
-            }
-            Load(_path, keepSelection: false);
-        });
-        menu.Items.Add(new Separator());
-        Add(items.Count > 1 ? $"Rename {items.Count} items…" : "Rename", Rename, "F2");
-        Add("Delete", () => Delete(permanent: false), IsMac ? "Cmd+Back" : "Delete");
-        Add("Delete permanently…", () => Delete(permanent: true), "Shift+Delete");
-        menu.Items.Add(new Separator());
-        Add(IsMac ? "Reveal in Finder" : "Show in file manager", () => Platform.Reveal(items[0].Path));
-        Add("Properties", ShowProperties, IsMac ? "Cmd+I" : "Alt+Enter");
-        return menu;
+        bool favorite = items.Count > 0 && items.All(e => Core.Home.IsFavorite(e.Path));
+        return
+        [
+            new IconBar(
+            [
+                new Cmd("Cut", "cut", () => CopySelection(cut: true), Mod("X")),
+                new Cmd("Copy", "copy", () => CopySelection(cut: false), Mod("C")),
+                new Cmd("Paste", "paste", Paste, Mod("V"), Enabled: _clipboard.Paths.Count > 0 && !OnHome),
+                new Cmd("Rename", "rename", Rename, "F2"),
+                new Cmd("Share", "share", Share),
+                new Cmd("Delete", "delete", () => Delete(permanent: false), IsMac ? "⌘⌫" : "Delete", Danger: true),
+            ]),
+            new Cmd("Open", "openWith", OpenSelection, IsMac ? "⌘↓" : "Enter"),
+            OnHome && single is not null ? new Cmd("Open file location", "folder", () => OpenLocation(single)) : null,
+            items.All(e => Formatting.Family(e) == "folder")
+                ? new Cmd("Open in new tab", "newTab", () => { foreach (var e in items) NewTab(e.Path, activate: items.Count == 1); })
+                : null,
+            new Sep(),
+            new Cmd(favorite ? "Remove from Favorites" : "Add to Favorites", favorite ? "starFilled" : "star", () => ToggleFavorites(items)),
+            new Sep(),
+            !OnHome && single is { IsDir: false, Ext: "zip" } ? new Cmd("Extract All…", "compress", Extract) : null,
+            !OnHome ? new Cmd("Compress to ZIP file", "compress", Compress) : null,
+            new Cmd("Copy as path", "document", CopyPath, ModShift("C")),
+            !OnHome ? new Cmd("Create shortcut", "shortcut", () => CreateShortcuts(items)) : null,
+            new Sep(),
+            new Cmd(items.Count > 1 ? $"Rename {items.Count} items…" : "Rename", "rename", Rename, "F2"),
+            new Cmd("Delete", "delete", () => Delete(permanent: false), IsMac ? "⌘⌫" : "Delete", Danger: true),
+            new Cmd("Delete permanently…", "delete", () => Delete(permanent: true), IsMac ? "⇧⌦" : "Shift+Delete", Danger: true),
+            new Sep(),
+            new Cmd(IsMac ? "Reveal in Finder" : "Show in file manager", "folder", () => Platform.Reveal(items[0].Path)),
+            new Cmd("Properties", "properties", ShowProperties, IsMac ? "⌘I" : "Alt+Enter"),
+        ];
     }
 
-    private ContextMenu BackgroundMenu()
+    /// <summary>The empty-space menu (menudefs.js backgroundMenu).</summary>
+    private IEnumerable<Spec?> BackgroundSpecs() =>
+    [
+        !OnHome ? new Cmd("View", "view", Items: ViewSpecs().ToList()) : null,
+        !OnHome ? new Cmd("Sort by", "sort", Items: SortSpecs().ToList()) : null,
+        new Cmd("Refresh", "refresh", () => Load(_path, keepSelection: true), IsMac ? "⌘R" : "F5"),
+        new Sep(),
+        !OnHome ? new Cmd("Paste", "paste", Paste, Mod("V"), Enabled: _clipboard.Paths.Count > 0) : null,
+        !OnHome ? new Cmd("Open in Terminal", "terminal", OpenTerminal) : null,
+        new Sep(),
+        !OnHome ? new Cmd("New", "newItem", Items: NewSpecs().ToList()) : null,
+        new Sep(),
+        OnHome && _home.Which == "recent" ? new Cmd("Clear recent files", "history", ClearRecents) : null,
+        new Cmd("Display settings", "display", Items: ThemeSpecs().ToList()),
+        !OnHome ? new Cmd("Properties", "properties", ShowProperties) : null,
+        new Cmd("About File Explorer", "info", ShowAbout),
+    ];
+
+    private IEnumerable<Spec?> ViewSpecs() =>
+    [
+        new Cmd("Details", "viewDetails", () => { }, ModShift("6"), Check: Check.Radio),
+        new Sep(),
+        new Cmd("Show hidden items", null, () => SetHidden(!_showHidden), ModShift("."), Check: _showHidden ? Check.On : Check.None),
+        new Sep(),
+        new Cmd("Preview pane", "previewPane", () => _previewToggle.IsChecked = !_preview.IsVisible, IsMac ? "⌥P" : "Alt+P",
+            Check: _preview.IsVisible ? Check.On : Check.None),
+    ];
+
+    private static readonly (string Key, string Label)[] SortKeys =
+        [("name", "Name"), ("dateModified", "Date modified"), ("type", "Type"), ("size", "Size")];
+
+    private IEnumerable<Spec?> SortSpecs()
     {
-        var menu = new ContextMenu();
-        void Add(string text, Action action, string? gesture = null, bool enabled = true)
+        var specs = new List<Spec?>();
+        foreach (var (key, label) in SortKeys)
+            specs.Add(new Cmd(label, null, () => SetSort(key, key == _sortKey ? _sortAscending : true),
+                Check: key == _sortKey ? Check.Radio : Check.None));
+        specs.Add(new Sep());
+        specs.Add(new Cmd("Ascending", null, () => SetSort(_sortKey, true), Check: _sortAscending ? Check.Radio : Check.None));
+        specs.Add(new Cmd("Descending", null, () => SetSort(_sortKey, false), Check: _sortAscending ? Check.None : Check.Radio));
+        return specs;
+    }
+
+    private IEnumerable<Spec?> NewSpecs() =>
+    [
+        new Cmd("Folder", "folder", NewFolder, ModShift("N")),
+        new Cmd("Shortcut", "shortcut", NewShortcut),
+        new Sep(),
+        new Cmd("Text Document", "document", () => NewFile("New Text Document.txt")),
+        new Cmd("Markdown Document", "document", () => NewFile("New Document.md")),
+        new Cmd("Bitmap image", "personalize", () => NewFile("New Bitmap Image.bmp", BlankBitmap)),
+        new Sep(),
+        new Cmd("Compressed (zipped) Folder", "compress", () => NewFile("New Compressed (zipped) Folder.zip", EmptyZip)),
+    ];
+
+    private IEnumerable<Spec?> ThemeSpecs() =>
+    [
+        new Cmd("Use system setting", null, () => ApplyTheme("system"), Check: _settings.Theme == "system" ? Check.Radio : Check.None),
+        new Cmd("Light", null, () => ApplyTheme("light"), Check: _settings.Theme == "light" ? Check.Radio : Check.None),
+        new Cmd("Dark", null, () => ApplyTheme("dark"), Check: _settings.Theme == "dark" ? Check.Radio : Check.None),
+    ];
+
+    /// <summary>The command bar's "See more" menu (menudefs.js overflowMenu).</summary>
+    private IEnumerable<Spec?> OverflowSpecs() =>
+    [
+        new Cmd("Select all", "selectAll", SelectAll, Mod("A")),
+        new Cmd("Invert selection", null, InvertSelection),
+        new Cmd("Select none", null, SelectNone),
+        new Sep(),
+        new Cmd("Copy as path", "document", CopyPath, ModShift("C"), Enabled: Selected().Count > 0),
+        !OnHome ? new Cmd("Open in Terminal", "terminal", OpenTerminal) : null,
+        new Sep(),
+        new Cmd("Preview pane", "previewPane", () => _previewToggle.IsChecked = !_preview.IsVisible, IsMac ? "⌥P" : "Alt+P",
+            Check: _preview.IsVisible ? Check.On : Check.None),
+        new Cmd("Show hidden items", null, () => SetHidden(!_showHidden), ModShift("."), Check: _showHidden ? Check.On : Check.None),
+        new Sep(),
+        new Cmd("Properties", "properties", ShowProperties, IsMac ? "⌘I" : "Alt+Enter"),
+        new Cmd("About File Explorer", "info", ShowAbout),
+    ];
+
+    /* ===================================================== view & sort */
+
+    private string _sortKey = "name";
+    private bool _sortAscending = true;
+
+    private void SetSort(string key, bool ascending, bool save = true)
+    {
+        int column = Array.FindIndex(SortKeys, k => k.Key == key);
+        if (column < 0) { key = "name"; column = 0; }
+        _sortKey = key;
+        _sortAscending = ascending;
+        try
         {
-            var mi = new MenuItem { Header = text, Icon = MenuIcon(text), IsEnabled = enabled, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture) };
-            mi.Click += (_, _) => action();
-            menu.Items.Add(mi);
+            _grid.Columns[column].Sort(ascending ? System.ComponentModel.ListSortDirection.Ascending : System.ComponentModel.ListSortDirection.Descending);
         }
-        Add("Refresh", () => Load(_path, keepSelection: true), IsMac ? "Cmd+R" : "F5");
-        menu.Items.Add(new Separator());
-        if (OnHome)
+        catch (Exception) { /* the grid has no rows yet; Load applies it */ }
+        if (!save) return;
+        _settings.SortKey = key;
+        _settings.SortAscending = ascending;
+        _settings.Save();
+    }
+
+    private void SetHidden(bool show)
+    {
+        _showHidden = show;
+        _settings.ShowHidden = show;
+        _settings.Save();
+        Notice(show ? "Showing hidden items." : "Hiding hidden items.");
+        Load(_path, keepSelection: true);
+    }
+
+    private void ApplyTheme(string theme)
+    {
+        if (Application.Current is { } app)
         {
-            if (_home.Which == "recent")
+            app.RequestedThemeVariant = theme switch
             {
-                Add("Clear recent files", () =>
-                {
-                    var r = Core.Home.ClearRecents();
-                    Notice(r.Ok ? "Cleared the files you opened from Recent." : r.Error ?? "Couldn’t clear Recent.", error: !r.Ok);
-                    _home.Refresh();
-                });
-                menu.Items.Add(new Separator());
-            }
-            Add("About File Explorer", ShowAbout);
-            return menu;
+                "light" => Avalonia.Styling.ThemeVariant.Light,
+                "dark" => Avalonia.Styling.ThemeVariant.Dark,
+                _ => Avalonia.Styling.ThemeVariant.Default,
+            };
         }
-        Add("Paste", Paste, IsMac ? "Cmd+V" : "Ctrl+V", _clipboard.Paths.Count > 0);
-        Add("Open in Terminal", OpenTerminal);
-        menu.Items.Add(new Separator());
-        Add("New folder", NewFolder, IsMac ? "Cmd+Shift+N" : "Ctrl+Shift+N");
-        Add("New text document", () =>
+        if (_settings.Theme == theme) return;
+        _settings.Theme = theme;
+        _settings.Save();
+    }
+
+    private void SelectAll()
+    {
+        if (OnHome) _home.SelectAll();
+        else _grid.SelectAll();
+    }
+
+    private void SelectNone()
+    {
+        if (OnHome) _home.SelectNone();
+        else _grid.SelectedItems.Clear();
+    }
+
+    private void InvertSelection()
+    {
+        if (OnHome) { _home.InvertSelection(); return; }
+        var selected = _grid.SelectedItems.OfType<Row>().ToHashSet();
+        _grid.SelectedItems.Clear();
+        foreach (var row in _rows.Where(r => !selected.Contains(r))) _grid.SelectedItems.Add(row);
+    }
+
+    /* =========================================================== create */
+
+    /// <summary>A 1×1 white 24-bit BMP, so a new "Bitmap image" opens in any editor.</summary>
+    private static readonly byte[] BlankBitmap =
+    [
+        0x42, 0x4D, 0x3A, 0, 0, 0, 0, 0, 0, 0, 0x36, 0, 0, 0,
+        0x28, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0, 4, 0, 0, 0,
+        0x13, 0x0B, 0, 0, 0x13, 0x0B, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0xFF, 0xFF, 0xFF, 0,
+    ];
+
+    /// <summary>An empty ZIP archive: just the end-of-central-directory record.</summary>
+    private static readonly byte[] EmptyZip = [0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
+    /// <summary>New ▸ a file: create it, then name it straight away, as Explorer does.</summary>
+    private async void NewFile(string name, byte[]? contents = null)
+    {
+        if (NeedsFolder()) return;
+        var r = Core.CreateFile(_path, name);
+        if (!r.Ok) { Notice(r.Error!, error: true); return; }
+        if (contents is not null)
         {
-            var r = Core.CreateFile(_path, "New Text Document.txt");
-            if (!r.Ok) Notice(r.Error!, error: true);
-            Load(_path, keepSelection: false);
+            try { await File.WriteAllBytesAsync(r.Path!, contents); }
+            catch (Exception ex) { Notice(ex.Message, error: true); }
+        }
+        Load(_path, keepSelection: false, select: [r.Path!]);
+        var current = Path.GetFileName(r.Path!);
+        var renamed = await Dialogs.Prompt(this, "New item", "Name the new item.", current, selectStem: true);
+        if (renamed is not null && renamed != current)
+        {
+            var rr = Core.Rename(r.Path!, renamed);
+            if (!rr.Ok) Notice(rr.Error!, error: true);
+        }
+        Load(_path, keepSelection: false);
+    }
+
+    private async void NewShortcut()
+    {
+        if (NeedsFolder()) return;
+        var picked = await StorageProvider.OpenFilePickerAsync(new Avalonia.Platform.Storage.FilePickerOpenOptions
+        {
+            Title = "Create a shortcut to…",
+            AllowMultiple = false,
         });
-        menu.Items.Add(new Separator());
-        Add("Properties", ShowProperties);
-        Add("About File Explorer", ShowAbout);
-        return menu;
+        if (picked.Count == 0 || picked[0].TryGetLocalPath() is not { } target) return;
+        var r = Core.CreateShortcut(target, _path);
+        Notice(r.Ok ? $"Created a shortcut to “{Path.GetFileName(target)}”." : r.Error!, error: !r.Ok);
+        Load(_path, keepSelection: false);
+    }
+
+    private void CreateShortcuts(List<Entry> items)
+    {
+        foreach (var e in items)
+        {
+            var r = Core.CreateShortcut(e.Path, _path);
+            if (!r.Ok) Notice(r.Error!, error: true);
+        }
+        Load(_path, keepSelection: false);
+    }
+
+    /// <summary>Share copies the paths, as the HTML/CSS version does until a share sheet is wired up.</summary>
+    private async void Share()
+    {
+        var items = Selected();
+        if (items.Count == 0 || Clipboard is null) return;
+        await Clipboard.SetTextAsync(string.Join('\n', items.Select(e => e.Path)));
+        Notice(items.Count == 1 ? $"Copied the path to “{items[0].Name}” to share." : $"Copied {items.Count} paths to share.");
+    }
+
+    private void ClearRecents()
+    {
+        var r = Core.Home.ClearRecents();
+        Notice(r.Ok ? "Cleared the files you opened from Recent." : r.Error ?? "Couldn’t clear Recent.", error: !r.Ok);
+        _home.Refresh();
     }
 
     /* ========================================================= keyboard */
@@ -1296,8 +1550,9 @@ public sealed class MainWindow : Window
             case Key.X when cmd: Do(() => CopySelection(cut: true)); return;
             case Key.V when cmd: Do(Paste); return;
             case Key.I when cmd: Do(ShowProperties); return;
+            case Key.A when cmd && !shift: Do(SelectAll); return;
             case Key.OemPeriod when cmd && shift:
-                Do(() => _hiddenToggle.IsChecked = !_showHidden);
+                Do(() => SetHidden(!_showHidden));
                 return;
         }
     }
@@ -1315,7 +1570,8 @@ public sealed class MainWindow : Window
             if (files.Count == selected) text += $"  {Formatting.Size((ulong)files.Sum(f => (decimal)f.Size))}";
         }
         _status.Text = text;
-        _paste.IsEnabled = _clipboard.Paths.Count > 0;
+        _paste.IsEnabled = _clipboard.Paths.Count > 0 && !OnHome;
+        foreach (var b in _selectionCommands) b.IsEnabled = selected > 0;
     }
 
     private void Notice(string message, bool error = false)

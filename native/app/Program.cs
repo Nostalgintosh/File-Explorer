@@ -33,6 +33,8 @@ public sealed class App : Application
             Source = new Uri("avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"),
         });
         RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Default;
+        // The HTML/CSS version's accent, surfaces and Windows 11 menus.
+        Theme.Apply(this);
         // Every window, dialogs included, uses the Electron build's type.
         Styles.Add(new Avalonia.Styling.Style(x => x.Is<Window>())
         {
