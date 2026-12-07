@@ -31,7 +31,7 @@
 
   <!-- The native libraries, copied beside the executable for `dotnet run`. -->
   <ItemGroup>
-    <None Include="../core/target/release/libfe_core.dylib" Condition="Exists('../core/target/release/libfe_core.dylib')">
+    <None Include="../core/target/universal/libfe_core.dylib" Condition="Exists('../core/target/universal/libfe_core.dylib')">
       <Link>libfe_core.dylib</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
