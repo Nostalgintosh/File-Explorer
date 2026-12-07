@@ -1,5 +1,4 @@
 /target/
-native/out/
 __pycache__/
 .claude/
 .env

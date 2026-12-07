@@ -1,6 +1,6 @@
 # File Explorer
 
-**Release** [y2027.4 SV v2.0.0](./Cargo.toml) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
+**Release** [y2027.4 SV v2.0.1](./Cargo.toml) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
 
 Windows 11's File Explorer, rebuilt for macOS as a native app, written in Rust.
 

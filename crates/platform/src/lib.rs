@@ -14,7 +14,7 @@ mod events;
 mod image;
 mod viewer;
 
-pub use events::{install_event_handlers, ViewerRequest};
+pub use events::{install_event_handlers, reinstall_event_handlers, ViewerRequest};
 pub use image::{finder_icon, thumbnail, Rgba};
 pub use viewer::{folder_handler, is_default_file_viewer, own_bundle_id, set_default_file_viewer, BUNDLE_ID};
 

@@ -89,6 +89,9 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     });
 
+    #[cfg(target_os = "macos")]
+    slint::Timer::single_shot(std::time::Duration::ZERO, fe_platform::reinstall_event_handlers);
+
     let result = ui.run();
     drop(app);
     result
