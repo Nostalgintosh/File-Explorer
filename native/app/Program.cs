@@ -37,9 +37,10 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            // A folder passed on the command line (`open -a "File Explorer" ~/Docs`) opens there.
+            // A folder passed on the command line (`open -a "File Explorer" ~/Docs`) opens
+            // there; otherwise the window opens on Home, as Explorer does.
             var start = desktop.Args?.FirstOrDefault(a => Directory.Exists(a));
-            desktop.MainWindow = new MainWindow(start ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            desktop.MainWindow = new MainWindow(start ?? HomeView.Path);
         }
         base.OnFrameworkInitializationCompleted();
     }

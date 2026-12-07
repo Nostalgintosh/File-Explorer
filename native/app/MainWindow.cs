@@ -56,6 +56,8 @@ internal sealed class Tab
     public string Path;
     public HashSet<string> Selection = [];
     public string Search = "";
+    /// <summary>Home's Recent / Favorites / Shared pill.</summary>
+    public string HomeWhich = "recent";
     public readonly TextBlock Title = new() { VerticalAlignment = VerticalAlignment.Center, FontSize = 12.5, MaxWidth = 170, TextTrimming = TextTrimming.CharacterEllipsis };
     public readonly Image Icon = new() { Width = 16, Height = 16 };
     public Border Header = null!;
@@ -76,6 +78,7 @@ public sealed class MainWindow : Window
     private Tab? _active;
     private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Bottom };
     private readonly PreviewPane _preview = new() { IsVisible = false };
+    private readonly HomeView _home = new() { IsVisible = false };
     private readonly ToggleButton _previewToggle = new() { Content = "Preview pane", Padding = new Thickness(10, 4) };
     private readonly ToggleButton _hiddenToggle = new() { Content = "Hidden items", Padding = new Thickness(10, 4) };
     private Grid _body = null!;
@@ -126,10 +129,14 @@ public sealed class MainWindow : Window
         _address.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter) { e.Handled = true; NavigateTyped(_address.Text ?? ""); }
-            else if (e.Key == Key.Escape) { e.Handled = true; _address.Text = _path; _grid.Focus(); }
+            else if (e.Key == Key.Escape) { e.Handled = true; _address.Text = AddressFor(_path); FocusList(); }
         };
         _search.TextChanged += (_, _) => ApplyFilter();
-        _search.KeyDown += (_, e) => { if (e.Key == Key.Escape) { _search.Text = ""; _grid.Focus(); } };
+        _home.Activate = e => OpenEntries([e]);
+        _home.ItemMenu = ItemMenu;
+        _home.BackgroundMenu = BackgroundMenu;
+        _home.SelectionChanged += () => { UpdateStatus(); SchedulePreview(); };
+        _search.KeyDown += (_, e) => { if (e.Key == Key.Escape) { _search.Text = ""; FocusList(); } };
         _sidebar.SelectionChanged += (_, _) =>
         {
             if (!_syncingSidebar && _sidebar.SelectedItem is Place { Separator: false } p) Navigate(p.Path);
@@ -149,7 +156,7 @@ public sealed class MainWindow : Window
 
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
         NewTab(startPath);
-        Opened += (_, _) => _grid.Focus();
+        Opened += (_, _) => FocusList();
     }
 
     /* ============================================================ layout */
@@ -171,7 +178,7 @@ public sealed class MainWindow : Window
             BorderThickness = new Thickness(0),
         };
         ToolTip.SetTip(newTab, IsMac ? "New tab (⌘T)" : "New tab (Ctrl+T)");
-        newTab.Click += (_, _) => NewTab(HomeDir);
+        newTab.Click += (_, _) => NewTab(HomeView.Path);
         var tab = new Border
         {
             Padding = new Thickness(IsMac ? 84 : 8, 6, 8, 0),
@@ -266,7 +273,7 @@ public sealed class MainWindow : Window
         _sidebar.Background = Brushes.Transparent;
         _sidebar.Margin = new Thickness(4, 4, 0, 4);
 
-        var listHost = new Panel { Children = { _grid, _empty } };
+        var listHost = new Panel { Children = { _grid, _empty, _home } };
         var listBorder = new Border { CornerRadius = new CornerRadius(8, 0, 0, 0), ClipToBounds = true, Child = listHost };
         listBorder.Bind(Border.BackgroundProperty, listBorder.GetResourceObservable("SystemRegionBrush"));
 
@@ -432,8 +439,9 @@ public sealed class MainWindow : Window
         string In(string name) => Path.Combine(home, name);
         var list = new List<Place>
         {
-            new("Home", home, Icons.Get("folders/folder")),
+            new("Home", HomeView.Path, Icons.Get("folders/explorer")),
             new("", "", null, Separator: true),
+            new(Path.GetFileName(home), home, Icons.Get("folders/folder")),
             new("Desktop", In("Desktop"), Icons.ForPlace("desktop")),
             new("Downloads", In("Downloads"), Icons.ForPlace("downloads")),
             new("Documents", In("Documents"), Icons.ForPlace("documents")),
@@ -497,9 +505,11 @@ public sealed class MainWindow : Window
 
     /* ======================================================== navigation */
 
+    private bool OnHome => _path == HomeView.Path;
+
     private void Navigate(string path, bool pushHistory = true)
     {
-        path = Path.GetFullPath(path);
+        if (path != HomeView.Path) path = Path.GetFullPath(path);
         if (pushHistory)
         {
             if (_historyIndex < _history.Count - 1) _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
@@ -526,6 +536,7 @@ public sealed class MainWindow : Window
 
     private void Up()
     {
+        if (OnHome) return;
         var parent = Path.GetDirectoryName(_path.TrimEnd('/'));
         if (!string.IsNullOrEmpty(parent)) Navigate(parent);
         else if (_path != "/") Navigate("/");
@@ -535,6 +546,12 @@ public sealed class MainWindow : Window
     private void NavigateTyped(string input)
     {
         var text = input.Trim();
+        if (text.Equals("Home", StringComparison.OrdinalIgnoreCase) || text == HomeView.Path)
+        {
+            Navigate(HomeView.Path);
+            FocusList();
+            return;
+        }
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (text == "~" || text.StartsWith("~/")) text = home + text[1..];
         if (text.StartsWith("$HOME")) text = home + text[5..];
@@ -545,16 +562,16 @@ public sealed class MainWindow : Window
         if (!stat.Ok || stat.Entry is null)
         {
             Notice(stat.Error ?? "Location not available.", error: true);
-            _address.Text = _path;
+            _address.Text = AddressFor(_path);
             return;
         }
         if (stat.Entry.IsDir) Navigate(text);
         else
         {
             Navigate(Path.GetDirectoryName(text)!);
-            if (Platform.Open(text) is { } err) Notice(err, error: true);
+            OpenFile(text);
         }
-        _grid.Focus();
+        FocusList();
     }
 
     /// <summary>Read <paramref name="path"/> off the UI thread and show it.</summary>
@@ -563,12 +580,19 @@ public sealed class MainWindow : Window
         var keep = select ?? (keepSelection ? Selected().Select(e => e.Path).ToHashSet() : []);
         var showHidden = _showHidden;
         var generation = ++_loadGeneration;
+        if (path == HomeView.Path)
+        {
+            ShowHome(keep);
+            return;
+        }
         var listing = await Task.Run(() => Core.ListDir(path, showHidden));
         // A newer navigation, or a switch to another tab, superseded this one.
         if (generation != _loadGeneration || _active is null) return;
 
         _path = listing.Path;
         _entries = listing.Entries;
+        _home.IsVisible = false;
+        _grid.IsVisible = true;
         _address.Text = _path;
         var place = PlaceFor(_path);
         var title = place?.Name ?? TitleFor(_path);
@@ -594,8 +618,43 @@ public sealed class MainWindow : Window
         SchedulePreview();
     }
 
+    /// <summary>Home replaces the file list; it reads its own lists from the core.</summary>
+    private void ShowHome(HashSet<string> keep)
+    {
+        if (_active is null) return;
+        _path = HomeView.Path;
+        _entries = [];
+        _rows.Clear();
+        _empty.IsVisible = false;
+        _grid.IsVisible = false;
+        _home.IsVisible = true;
+        _address.Text = AddressFor(_path);
+        _active.Path = _path;
+        _active.Title.Text = "Home";
+        _active.Icon.Source = Icons.Get("folders/explorer");
+        ToolTip.SetTip(_active.Header, "Home");
+        Title = "Home — File Explorer";
+        _back.IsEnabled = _historyIndex > 0;
+        _forward.IsEnabled = _historyIndex < _history.Count - 1;
+        _up.IsEnabled = false;
+        SyncSidebar();
+        _watcher?.Dispose();
+        _watcher = null;
+        _home.Show(_active.HomeWhich, _search.Text ?? "", keep);
+        Notice("");
+    }
+
+    private static string AddressFor(string path) => path == HomeView.Path ? "Home" : path;
+
+    private void FocusList()
+    {
+        if (OnHome) _home.Focus();
+        else _grid.Focus();
+    }
+
     private static string TitleFor(string path)
     {
+        if (path == HomeView.Path) return "Home";
         if (path == Platform.TrashDir) return "Recycle Bin";
         if (path == "/") return "Macintosh HD";
         return Path.GetFileName(path);
@@ -604,7 +663,6 @@ public sealed class MainWindow : Window
     private Place? PlaceFor(string path) =>
         (_sidebar.ItemsSource as IEnumerable<Place>)?.FirstOrDefault(p => !p.Separator && p.Path == path);
 
-    private static string HomeDir => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     /* ============================================================== tabs */
 
@@ -676,6 +734,7 @@ public sealed class MainWindow : Window
             _active.Path = _path;
             _active.Selection = Selected().Select(e => e.Path).ToHashSet();
             _active.Search = _search.Text ?? "";
+            if (OnHome) _active.HomeWhich = _home.Which;
         }
         _active = tab;
         foreach (var t in _tabs) t.Header.Classes.Set("active", t == tab);
@@ -754,6 +813,11 @@ public sealed class MainWindow : Window
     /// <summary>Filter by the search box (as-you-type, current folder) and repaint.</summary>
     private void ApplyFilter(HashSet<string>? keep = null)
     {
+        if (OnHome)
+        {
+            _home.Filter(_search.Text ?? "");
+            return;
+        }
         keep ??= Selected().Select(e => e.Path).ToHashSet();
         var query = _search.Text?.Trim() ?? "";
         IEnumerable<Entry> view = _entries;
@@ -794,11 +858,12 @@ public sealed class MainWindow : Window
 
     /* ========================================================== commands */
 
-    private List<Entry> Selected() => _grid.SelectedItems.OfType<Row>().Select(r => r.Entry).ToList();
+    private List<Entry> Selected() => OnHome ? _home.Selected() : _grid.SelectedItems.OfType<Row>().Select(r => r.Entry).ToList();
 
-    private void OpenSelection()
+    private void OpenSelection() => OpenEntries(Selected());
+
+    private void OpenEntries(List<Entry> items)
     {
-        var items = Selected();
         if (items.Count == 0) return;
         if (items[0].IsDir && !items[0].Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase))
         {
@@ -806,13 +871,60 @@ public sealed class MainWindow : Window
             return;
         }
         foreach (var e in items.Where(e => !e.IsDir || e.Name.EndsWith(".app", StringComparison.OrdinalIgnoreCase)))
+            OpenFile(e.Path);
+        // Home's Recent list reorders around what was just opened.
+        if (OnHome) _home.Refresh();
+    }
+
+    /// <summary>Open with the default app and remember it for Home's Recent list.</summary>
+    private void OpenFile(string path)
+    {
+        if (Platform.Open(path) is { } err)
         {
-            if (Platform.Open(e.Path) is { } err) Notice(err, error: true);
+            Notice(err, error: true);
+            return;
         }
+        try { Core.Home.PushRecent(path); }
+        catch { /* recents are best-effort */ }
+    }
+
+    /// <summary>Commands that work on "the current folder" have none on Home.</summary>
+    private bool NeedsFolder()
+    {
+        if (!OnHome) return false;
+        Notice("Open a folder to do that.");
+        return true;
+    }
+
+    /// <summary>Show the item in its folder, selected.</summary>
+    private void OpenLocation(Entry e)
+    {
+        var dir = Path.GetDirectoryName(e.Path);
+        if (dir is null) return;
+        if (_historyIndex < _history.Count - 1) _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
+        _history.Add(dir);
+        _historyIndex = _history.Count - 1;
+        _search.Text = "";
+        Load(dir, keepSelection: false, select: [e.Path]);
+    }
+
+    private void ToggleFavorites(List<Entry> items)
+    {
+        if (items.Count == 0) return;
+        bool remove = items.All(e => Core.Home.IsFavorite(e.Path));
+        foreach (var e in items.Where(e => Core.Home.IsFavorite(e.Path) == remove))
+        {
+            var r = Core.Home.ToggleFavorite(e.Path);
+            if (!r.Ok) { Notice(r.Error ?? "Couldn’t update Favorites.", error: true); return; }
+        }
+        var label = items.Count == 1 ? $"“{items[0].Name}”" : Formatting.Items(items.Count);
+        Notice(remove ? $"Removed {label} from Favorites." : $"Added {label} to Favorites.");
+        if (OnHome) _home.Refresh();
     }
 
     private async void NewFolder()
     {
+        if (NeedsFolder()) return;
         var r = Core.CreateFolder(_path, "New folder");
         if (!r.Ok) { Notice(r.Error!, error: true); return; }
         Load(_path, keepSelection: false);
@@ -890,7 +1002,7 @@ public sealed class MainWindow : Window
     private async void Paste()
     {
         var (paths, cut) = _clipboard;
-        if (paths.Count == 0) return;
+        if (paths.Count == 0 || NeedsFolder()) return;
         using var job = new Core.Job();
         var card = new Dialogs.TransferCard(this, $"{(cut ? "Moving" : "Copying")} {Formatting.Items(paths.Count)}", job.Cancel);
         var progress = new Progress<TransferProgress>(card.Update);
@@ -921,7 +1033,7 @@ public sealed class MainWindow : Window
     private void Compress()
     {
         var items = Selected();
-        if (items.Count == 0) return;
+        if (items.Count == 0 || NeedsFolder()) return;
         var r = Core.Compress(items.Select(e => e.Path), _path);
         Notice(r.Ok ? $"Created {Path.GetFileName(r.Path)}." : r.Error!, error: !r.Ok);
         Load(_path, keepSelection: false);
@@ -930,7 +1042,7 @@ public sealed class MainWindow : Window
     private void Extract()
     {
         var zip = Selected().FirstOrDefault(e => !e.IsDir && e.Ext == "zip");
-        if (zip is null) return;
+        if (zip is null || NeedsFolder()) return;
         var r = Core.Extract(zip.Path);
         Notice(r.Ok ? $"Extracted to {Path.GetFileName(r.Path)}." : r.Error!, error: !r.Ok);
         Load(_path, keepSelection: false);
@@ -938,6 +1050,7 @@ public sealed class MainWindow : Window
 
     private void OpenTerminal()
     {
+        if (NeedsFolder()) return;
         if (Platform.OpenTerminal(_path) is { } err) Notice(err, error: true);
     }
 
@@ -949,6 +1062,7 @@ public sealed class MainWindow : Window
             await Dialogs.Properties(this, items[0]);
             return;
         }
+        if (OnHome && items.Count == 0) return;
         var stat = Core.Stat(_path);
         if (items.Count == 0 && stat.Entry is not null)
         {
@@ -983,6 +1097,7 @@ public sealed class MainWindow : Window
             menu.Items.Add(mi);
         }
         Add("Open", OpenSelection, "Enter");
+        if (OnHome && single is not null) Add("Open file location", () => OpenLocation(single));
         if (items.All(e => Formatting.Family(e) == "folder"))
             Add("Open in new tab", () => { foreach (var e in items) NewTab(e.Path, activate: items.Count == 1); });
         menu.Items.Add(new Separator());
@@ -990,10 +1105,12 @@ public sealed class MainWindow : Window
         Add("Copy", () => CopySelection(cut: false), IsMac ? "Cmd+C" : "Ctrl+C");
         Add("Paste", Paste, IsMac ? "Cmd+V" : "Ctrl+V", _clipboard.Paths.Count > 0);
         menu.Items.Add(new Separator());
-        if (single is { IsDir: false, Ext: "zip" }) Add("Extract All…", Extract);
-        Add("Compress to ZIP file", Compress);
+        var favorites = items.All(e => Core.Home.IsFavorite(e.Path));
+        Add(favorites ? "Remove from Favorites" : "Add to Favorites", () => ToggleFavorites(items));
+        if (!OnHome && single is { IsDir: false, Ext: "zip" }) Add("Extract All…", Extract);
+        if (!OnHome) Add("Compress to ZIP file", Compress);
         Add("Copy as path", CopyPath, IsMac ? "Cmd+Shift+C" : "Ctrl+Shift+C");
-        Add("Create shortcut", () =>
+        if (!OnHome) Add("Create shortcut", () =>
         {
             foreach (var e in items)
             {
@@ -1023,6 +1140,21 @@ public sealed class MainWindow : Window
         }
         Add("Refresh", () => Load(_path, keepSelection: true), IsMac ? "Cmd+R" : "F5");
         menu.Items.Add(new Separator());
+        if (OnHome)
+        {
+            if (_home.Which == "recent")
+            {
+                Add("Clear recent files", () =>
+                {
+                    var r = Core.Home.ClearRecents();
+                    Notice(r.Ok ? "Cleared the files you opened from Recent." : r.Error ?? "Couldn’t clear Recent.", error: !r.Ok);
+                    _home.Refresh();
+                });
+                menu.Items.Add(new Separator());
+            }
+            Add("About File Explorer", ShowAbout);
+            return menu;
+        }
         Add("Paste", Paste, IsMac ? "Cmd+V" : "Ctrl+V", _clipboard.Paths.Count > 0);
         Add("Open in Terminal", OpenTerminal);
         menu.Items.Add(new Separator());
@@ -1052,7 +1184,7 @@ public sealed class MainWindow : Window
         // Tabs work from anywhere, text fields included.
         switch (e.Key)
         {
-            case Key.T when cmd && !shift: Do(() => NewTab(HomeDir)); return;
+            case Key.T when cmd && !shift: Do(() => NewTab(HomeView.Path)); return;
             case Key.W when cmd && !shift: Do(() => CloseTab(_active)); return;
             case Key.Tab when mods.HasFlag(KeyModifiers.Control): Do(() => CycleTab(shift ? -1 : 1)); return;
             case Key.OemCloseBrackets when cmd && shift: Do(() => CycleTab(1)); return;
@@ -1103,8 +1235,8 @@ public sealed class MainWindow : Window
 
     private void UpdateStatus()
     {
-        int selected = _grid.SelectedItems.Count;
-        var text = Formatting.Items(_rows.Count);
+        int selected = Selected().Count;
+        var text = Formatting.Items(OnHome ? _home.Count : _rows.Count);
         if (selected > 0)
         {
             text += $"    {selected} {(selected == 1 ? "item" : "items")} selected";

@@ -62,6 +62,19 @@ typedef void (*fe_progress_fn)(uint64_t done, uint64_t total, uint32_t index,
 char *fe_transfer(uint32_t mode, const char *paths_json, const char *dest_dir,
                   fe_progress_fn progress, void *context, uint64_t cancel_token);
 
+/* Home page. State lives in <store_dir>/home.json (created on first write).
+ * A HomeEntry is an Entry plus "activity" ("You opened this"…) and
+ * "accessed" (epoch ms).
+ * fe_home_recents / fe_home_favorites -> {"ok","entries":[HomeEntry]}
+ * fe_home_toggle_favorite / fe_home_is_favorite -> {"ok","favorite"}
+ * fe_home_push_recent (action "opened" or "edited") / fe_home_clear_recents -> {"ok"} */
+char *fe_home_recents(const char *store_dir, const char *home, uint32_t limit);
+char *fe_home_favorites(const char *store_dir);
+char *fe_home_push_recent(const char *store_dir, const char *path, const char *action);
+char *fe_home_toggle_favorite(const char *store_dir, const char *path);
+char *fe_home_is_favorite(const char *store_dir, const char *path);
+char *fe_home_clear_recents(const char *store_dir);
+
 /* null if acceptable, otherwise a JSON string with the reason. */
 char *fe_validate_name(const char *name);
 

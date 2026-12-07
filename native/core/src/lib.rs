@@ -9,3 +9,4 @@ pub mod errors;
 pub mod ffi;
 pub mod list;
 pub mod ops;
+pub mod store;

@@ -19,7 +19,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::{list, ops};
+use crate::{list, ops, store};
 
 /* ------------------------------------------------------------ helpers */
 
@@ -285,4 +285,76 @@ pub unsafe extern "C" fn fe_unique_path(dir: *const c_char, name: *const c_char,
 #[no_mangle]
 pub unsafe extern "C" fn fe_validate_name(name: *const c_char) -> *mut c_char {
     guard(|| Ok(out(json!(ops::validate_name(arg(name, "name")?)))))
+}
+
+/* --------------------------------------------------------------- Home */
+
+/// `{"ok":true,"entries":[HomeEntry…]}`: files this app opened, then recently
+/// modified files from `home`'s Desktop, Documents, Downloads and Pictures.
+///
+/// # Safety
+/// `store_dir` and `home` must be valid C strings.
+#[no_mangle]
+pub unsafe extern "C" fn fe_home_recents(store_dir: *const c_char, home: *const c_char, limit: u32) -> *mut c_char {
+    guard(|| {
+        let entries = store::recent_files(Path::new(arg(store_dir, "store folder")?), Path::new(arg(home, "home folder")?), limit as usize);
+        Ok(ok_with(json!({ "entries": entries })))
+    })
+}
+
+/// `{"ok":true,"entries":[HomeEntry…]}`, in the order they were added.
+///
+/// # Safety
+/// `store_dir` must be a valid C string.
+#[no_mangle]
+pub unsafe extern "C" fn fe_home_favorites(store_dir: *const c_char) -> *mut c_char {
+    guard(|| Ok(ok_with(json!({ "entries": store::favorite_files(Path::new(arg(store_dir, "store folder")?)) }))))
+}
+
+/// Record that `path` was opened (`action` "opened") or edited ("edited"). `{"ok"}`.
+///
+/// # Safety
+/// All arguments must be valid C strings.
+#[no_mangle]
+pub unsafe extern "C" fn fe_home_push_recent(store_dir: *const c_char, path: *const c_char, action: *const c_char) -> *mut c_char {
+    guard(|| {
+        store::push_recent(Path::new(arg(store_dir, "store folder")?), arg(path, "path")?, arg(action, "action")?)?;
+        Ok(ok_with(json!({})))
+    })
+}
+
+/// `{"ok","favorite"}`: whether `path` is a favorite now.
+///
+/// # Safety
+/// `store_dir` and `path` must be valid C strings.
+#[no_mangle]
+pub unsafe extern "C" fn fe_home_toggle_favorite(store_dir: *const c_char, path: *const c_char) -> *mut c_char {
+    guard(|| {
+        let favorite = store::toggle_favorite(Path::new(arg(store_dir, "store folder")?), arg(path, "path")?)?;
+        Ok(ok_with(json!({ "favorite": favorite })))
+    })
+}
+
+/// `{"ok","favorite"}`.
+///
+/// # Safety
+/// `store_dir` and `path` must be valid C strings.
+#[no_mangle]
+pub unsafe extern "C" fn fe_home_is_favorite(store_dir: *const c_char, path: *const c_char) -> *mut c_char {
+    guard(|| {
+        let favorite = store::is_favorite(Path::new(arg(store_dir, "store folder")?), arg(path, "path")?);
+        Ok(ok_with(json!({ "favorite": favorite })))
+    })
+}
+
+/// Forget every recent; favorites stay. `{"ok"}`.
+///
+/// # Safety
+/// `store_dir` must be a valid C string.
+#[no_mangle]
+pub unsafe extern "C" fn fe_home_clear_recents(store_dir: *const c_char) -> *mut c_char {
+    guard(|| {
+        store::clear_recents(Path::new(arg(store_dir, "store folder")?))?;
+        Ok(ok_with(json!({})))
+    })
 }

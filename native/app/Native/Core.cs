@@ -30,6 +30,19 @@ public sealed record TransferResult(bool Ok, List<ItemResult> Results, bool Canc
 public sealed record FolderSize(bool Ok, ulong Bytes, ulong Files, ulong Folders, bool Truncated, bool Cancelled, string? Error);
 public sealed record StatResult(bool Ok, Entry? Entry, string? Error);
 
+/// <summary>An item on the Home page: the entry plus what you last did with it.</summary>
+public sealed record HomeEntry(
+    string Name, string Path, bool IsDir, bool IsLink, bool Hidden, ulong Size,
+    double Mtime, double Birthtime, double Atime, string Ext, bool Broken,
+    string Activity, double Accessed)
+{
+    public Entry Entry => new(Name, Path, IsDir, IsLink, Hidden, Size, Mtime, Birthtime, Atime, Ext, Broken);
+}
+
+public sealed record HomeList(bool Ok, List<HomeEntry>? Entries, string? Error);
+public sealed record FavoriteResult(bool Ok, bool Favorite, string? Error);
+public sealed record OkResult(bool Ok, string? Error);
+
 public readonly record struct TransferProgress(ulong Done, ulong Total, uint Index, uint Count, string Name, bool Finished);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
@@ -38,6 +51,9 @@ public readonly record struct TransferProgress(ulong Done, ulong Total, uint Ind
 [JsonSerializable(typeof(TransferResult))]
 [JsonSerializable(typeof(FolderSize))]
 [JsonSerializable(typeof(StatResult))]
+[JsonSerializable(typeof(HomeList))]
+[JsonSerializable(typeof(FavoriteResult))]
+[JsonSerializable(typeof(OkResult))]
 [JsonSerializable(typeof(string[]))]
 internal partial class CoreJson : JsonSerializerContext;
 
@@ -81,6 +97,19 @@ public static unsafe partial class Core
         delegate* unmanaged[Cdecl]<ulong, ulong, uint, uint, IntPtr, byte, IntPtr, void> progress,
         IntPtr context, ulong token);
 
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr fe_home_recents(string storeDir, string home, uint limit);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr fe_home_favorites(string storeDir);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr fe_home_push_recent(string storeDir, string path, string action);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr fe_home_toggle_favorite(string storeDir, string path);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr fe_home_is_favorite(string storeDir, string path);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr fe_home_clear_recents(string storeDir);
+
     public static string Version => Marshal.PtrToStringUTF8(fe_version()) ?? "?";
 
     private static T Take<T>(IntPtr json, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
@@ -108,6 +137,28 @@ public static unsafe partial class Core
     public static PathResult Compress(IEnumerable<string> paths, string destDir) => Take(fe_compress(PathsJson(paths), destDir), CoreJson.Default.PathResult);
     public static PathResult Extract(string archive, string? destDir = null) => Take(fe_extract(archive, destDir), CoreJson.Default.PathResult);
     public static TransferResult DeletePermanently(IEnumerable<string> paths) => Take(fe_delete_permanently(PathsJson(paths)), CoreJson.Default.TransferResult);
+
+    /// <summary>The Home page's recents and favorites (home.json in the app's support folder).</summary>
+    public static class Home
+    {
+        public static readonly string StoreDir = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "File Explorer (Native Preview)");
+        private static string UserHome => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+        public static List<HomeEntry> Recents(int limit = 40) =>
+            Take(fe_home_recents(StoreDir, UserHome, (uint)limit), CoreJson.Default.HomeList).Entries ?? [];
+        public static List<HomeEntry> Favorites() =>
+            Take(fe_home_favorites(StoreDir), CoreJson.Default.HomeList).Entries ?? [];
+        /// <summary>Best-effort: Home just won't list it if this fails.</summary>
+        public static void PushRecent(string path, bool edited = false) =>
+            Take(fe_home_push_recent(StoreDir, path, edited ? "edited" : "opened"), CoreJson.Default.OkResult);
+        public static FavoriteResult ToggleFavorite(string path) =>
+            Take(fe_home_toggle_favorite(StoreDir, path), CoreJson.Default.FavoriteResult);
+        public static bool IsFavorite(string path) =>
+            Take(fe_home_is_favorite(StoreDir, path), CoreJson.Default.FavoriteResult).Favorite;
+        public static OkResult ClearRecents() =>
+            Take(fe_home_clear_recents(StoreDir), CoreJson.Default.OkResult);
+    }
 
     /// <summary>A cancellable job: Cancel() from any thread stops it.</summary>
     public sealed class Job : IDisposable
