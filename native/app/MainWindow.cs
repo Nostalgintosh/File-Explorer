@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.ObjectModel;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -71,7 +72,7 @@ public sealed class MainWindow : Window
     private static readonly KeyModifiers Cmd = IsMac ? KeyModifiers.Meta : KeyModifiers.Control;
 
     private readonly TextBox _address = new() { VerticalContentAlignment = VerticalAlignment.Center };
-    private readonly TextBox _search = new() { Width = 260, Watermark = "Search", VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly TextBox _search = new() { Width = 260, Watermark = "Search", VerticalContentAlignment = VerticalAlignment.Center, InnerRightContent = new Border { Margin = new Thickness(0, 0, 10, 0), Opacity = 0.7, Child = Glyphs.Icon("search") } };
     private readonly Button _back, _forward, _up, _refresh;
     private readonly Button _paste;
     private readonly List<Tab> _tabs = [];
@@ -79,8 +80,8 @@ public sealed class MainWindow : Window
     private readonly StackPanel _tabStrip = new() { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Bottom };
     private readonly PreviewPane _preview = new() { IsVisible = false };
     private readonly HomeView _home = new() { IsVisible = false };
-    private readonly ToggleButton _previewToggle = new() { Content = "Preview pane", Padding = new Thickness(10, 4) };
-    private readonly ToggleButton _hiddenToggle = new() { Content = "Hidden items", Padding = new Thickness(10, 4) };
+    private readonly ToggleButton _previewToggle = new() { Content = Glyphs.Labelled("previewPane", "Preview pane"), Padding = new Thickness(10, 4) };
+    private readonly ToggleButton _hiddenToggle = new() { Content = Glyphs.Labelled("view", "Hidden items"), Padding = new Thickness(10, 4) };
     private Grid _body = null!;
     private double _previewWidth = 300;
     private readonly DispatcherTimer _previewDebounce;
@@ -117,11 +118,11 @@ public sealed class MainWindow : Window
         ExtendClientAreaToDecorationsHint = true;
         ExtendClientAreaTitleBarHeightHint = 40;
 
-        _back = NavButton("←", "Back (⌘[)", Back);
-        _forward = NavButton("→", "Forward (⌘])", Forward);
-        _up = NavButton("↑", "Up to parent (⌘↑)", Up);
-        _refresh = NavButton("⟳", "Refresh (⌘R)", () => Load(_path, keepSelection: true));
-        _paste = CommandButton("Paste", Paste);
+        _back = NavButton("back", "Back (⌘[)", Back);
+        _forward = NavButton("forward", "Forward (⌘])", Forward);
+        _up = NavButton("up", "Up to parent (⌘↑)", Up);
+        _refresh = NavButton("refresh", "Refresh (⌘R)", () => Load(_path, keepSelection: true));
+        _paste = CommandButton("paste", "Paste", Paste);
 
         _grid = BuildGrid();
         Content = BuildLayout();
@@ -166,7 +167,7 @@ public sealed class MainWindow : Window
         // Row 0: title bar with the tabs. macOS draws the traffic lights at the left.
         var newTab = new Button
         {
-            Content = "＋",
+            Content = Glyphs.Icon("add"),
             Width = 30,
             Height = 28,
             Padding = new Thickness(0),
@@ -178,6 +179,7 @@ public sealed class MainWindow : Window
             BorderThickness = new Thickness(0),
         };
         ToolTip.SetTip(newTab, IsMac ? "New tab (⌘T)" : "New tab (Ctrl+T)");
+        AutomationProperties.SetName(newTab, "New tab");
         newTab.Click += (_, _) => NewTab(HomeView.Path);
         var tab = new Border
         {
@@ -228,20 +230,22 @@ public sealed class MainWindow : Window
             Margin = new Thickness(8, 0, 8, 6),
             Children =
             {
-                CommandButton("＋ New folder", NewFolder),
+                CommandButton("newItem", "New folder", NewFolder),
                 Divider(),
-                CommandButton("Cut", () => CopySelection(cut: true)),
-                CommandButton("Copy", () => CopySelection(cut: false)),
+                CommandButton("cut", "Cut", () => CopySelection(cut: true)),
+                CommandButton("copy", "Copy", () => CopySelection(cut: false)),
                 _paste,
-                CommandButton("Rename", Rename),
-                CommandButton("Delete", () => Delete(permanent: false)),
+                CommandButton("rename", "Rename", Rename),
+                CommandButton("delete", "Delete", () => Delete(permanent: false)),
                 Divider(),
-                CommandButton("Open in Terminal", OpenTerminal),
-                CommandButton("Properties", ShowProperties),
+                CommandButton("terminal", "Open in Terminal", OpenTerminal),
+                CommandButton("properties", "Properties", ShowProperties),
             },
         };
         _hiddenToggle.IsCheckedChanged += (_, _) => { _showHidden = _hiddenToggle.IsChecked == true; Load(_path, keepSelection: true); };
         _previewToggle.IsCheckedChanged += (_, _) => ShowPreviewPane(_previewToggle.IsChecked == true);
+        AutomationProperties.SetName(_previewToggle, "Preview pane");
+        AutomationProperties.SetName(_hiddenToggle, "Hidden items");
         ToolTip.SetTip(_previewToggle, IsMac ? "Preview pane (⌥P)" : "Preview pane (Alt+P)");
         ToolTip.SetTip(_hiddenToggle, IsMac ? "Hidden items (⌘⇧.)" : "Hidden items (Ctrl+Shift+.)");
         var toggles = new StackPanel
@@ -403,10 +407,9 @@ public sealed class MainWindow : Window
     {
         var b = new Button
         {
-            Content = glyph,
+            Content = Glyphs.Icon(glyph),
             Width = 34,
             Height = 30,
-            FontSize = 15,
             Padding = new Thickness(0),
             HorizontalContentAlignment = HorizontalAlignment.Center,
             VerticalContentAlignment = VerticalAlignment.Center,
@@ -414,15 +417,18 @@ public sealed class MainWindow : Window
             BorderThickness = new Thickness(0),
         };
         ToolTip.SetTip(b, tip);
+        // Glyph-only: give screen readers the words.
+        AutomationProperties.SetName(b, tip.Split(" (")[0]);
         b.Click += (_, _) => action();
         return b;
     }
 
-    private static Button CommandButton(string text, Action action)
+    private static Button CommandButton(string glyph, string text, Action action)
     {
         var b = new Button
         {
-            Content = text,
+            Content = Glyphs.Labelled(glyph, text),
+            [AutomationProperties.NameProperty] = text,
             Padding = new Thickness(10, 4),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
@@ -441,7 +447,7 @@ public sealed class MainWindow : Window
         {
             new("Home", HomeView.Path, Icons.Get("folders/explorer")),
             new("", "", null, Separator: true),
-            new(Path.GetFileName(home), home, Icons.Get("folders/folder")),
+            new(Path.GetFileName(home), home, Icons.Get("folders/user")),
             new("Desktop", In("Desktop"), Icons.ForPlace("desktop")),
             new("Downloads", In("Downloads"), Icons.ForPlace("downloads")),
             new("Documents", In("Documents"), Icons.ForPlace("documents")),
@@ -490,17 +496,53 @@ public sealed class MainWindow : Window
                             name = $"{label} ({account})";
                         }
                     }
-                    list.Add(new(name, dir, Icons.Get("folders/folder")));
+                    list.Add(new(name, dir, CloudIcon(raw)));
                 }
             }
         }
         var icloud = In("Library/Mobile Documents/com~apple~CloudDocs");
-        if (Directory.Exists(icloud)) list.Add(new("iCloud Drive", icloud, Icons.Get("folders/folder")));
-        list.Add(new("Applications", "/Applications", Icons.Get("folders/folder")));
-        list.Add(new("Macintosh HD", "/", Icons.Get("files/disc")));
+        if (Directory.Exists(icloud)) list.Add(new("iCloud Drive", icloud, CloudIcon("iCloud")));
+        list.Add(new("Applications", "/Applications", Icons.Get("folders/options")));
+        list.Add(new("Macintosh HD", "/", Icons.Get("devices/drives/windows")));
         list.Add(new("", "", null, Separator: true));
-        list.Add(new("Recycle Bin", Platform.TrashDir, Icons.ForPlace("trash")));
+        list.Add(new("Recycle Bin", Platform.TrashDir, Icons.Get(TrashHasItems() ? "objects/recyclebinfull" : "objects/recyclebinempty")));
         return list;
+    }
+
+    /// <summary>The provider's own app icon (src/main/cloud.js), or the pack's cloud folder.</summary>
+    private static Bitmap? CloudIcon(string folderName)
+    {
+        string[] apps = folderName.Split('-')[0] switch
+        {
+            "iCloud" =>
+            [
+                "/System/Library/PrivateFrameworks/CloudDocs.framework/PlugIns/com.apple.CloudDocs.iCloudDriveFileProvider.appex",
+                "/System/Library/PrivateFrameworks/CloudDocs.framework/PlugIns/com.apple.CloudDocs.iCloudDriveFileProviderManaged.appex",
+            ],
+            "GoogleDrive" => ["/Applications/Google Drive.app", "/Applications/Backup and Sync from Google.app"],
+            "ProtonDrive" => ["/Applications/Proton Drive.app"],
+            "OneDrive" => ["/Applications/OneDrive.app"],
+            "Dropbox" => ["/Applications/Dropbox.app"],
+            "Box" => ["/Applications/Box.app"],
+            _ => [],
+        };
+        foreach (var app in apps)
+        {
+            if (Directory.Exists(app) && Icons.FromFinder(app) is { } icon) return icon;
+        }
+        return Icons.Get("folders/onedrive");
+    }
+
+    private static bool TrashHasItems()
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(Platform.TrashDir).Any(p => Path.GetFileName(p) != ".DS_Store");
+        }
+        catch
+        {
+            return false;   // no Full Disk Access: show it empty
+        }
     }
 
     /* ======================================================== navigation */
@@ -555,7 +597,8 @@ public sealed class MainWindow : Window
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         if (text == "~" || text.StartsWith("~/")) text = home + text[1..];
         if (text.StartsWith("$HOME")) text = home + text[5..];
-        if (!text.StartsWith('/')) text = Path.Combine(_path, text);
+        // Relative to the folder you're in; Home has none, so the home folder stands in.
+        if (!text.StartsWith('/')) text = Path.Combine(OnHome ? home : _path, text);
         text = Path.GetFullPath(text);
 
         var stat = Core.Stat(text);
@@ -685,8 +728,7 @@ public sealed class MainWindow : Window
     {
         var close = new Button
         {
-            Content = "✕",
-            FontSize = 10,
+            Content = Glyphs.Icon("close", 12),
             Width = 22,
             Height = 22,
             Padding = new Thickness(0),
@@ -698,6 +740,7 @@ public sealed class MainWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         ToolTip.SetTip(close, IsMac ? "Close tab (⌘W)" : "Close tab (Ctrl+W)");
+        AutomationProperties.SetName(close, "Close tab");
         close.Click += (_, e) => { e.Handled = true; CloseTab(tab); };
 
         var content = new DockPanel { LastChildFill = true };
@@ -1085,6 +1128,34 @@ public sealed class MainWindow : Window
 
     /* ============================================================= menus */
 
+    /// <summary>The glyph beside a menu command, as the Electron menus show them.</summary>
+    private static Control? MenuIcon(string text)
+    {
+        var glyph = text switch
+        {
+            "Open in new tab" => "newTab",
+            "Open file location" or "Reveal in Finder" or "Show in file manager" => "folder",
+            "Cut" => "cut",
+            "Copy" => "copy",
+            "Paste" => "paste",
+            "Add to Favorites" or "Remove from Favorites" => "star",
+            "Extract All…" or "Compress to ZIP file" => "compress",
+            "Copy as path" => "document",
+            "Create shortcut" => "shortcut",
+            "Delete" or "Delete permanently…" => "delete",
+            "Properties" => "properties",
+            "Refresh" => "refresh",
+            "Open in Terminal" => "terminal",
+            "New folder" => "newItem",
+            "New text document" => "document",
+            "Clear recent files" => "history",
+            "About File Explorer" => "info",
+            _ when text.StartsWith("Rename") => "rename",
+            _ => null,
+        };
+        return glyph is null ? null : Glyphs.Icon(glyph);
+    }
+
     private ContextMenu ItemMenu()
     {
         var items = Selected();
@@ -1092,7 +1163,7 @@ public sealed class MainWindow : Window
         var menu = new ContextMenu();
         void Add(string text, Action action, string? gesture = null, bool enabled = true)
         {
-            var mi = new MenuItem { Header = text, IsEnabled = enabled, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture) };
+            var mi = new MenuItem { Header = text, Icon = MenuIcon(text), IsEnabled = enabled, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture) };
             mi.Click += (_, _) => action();
             menu.Items.Add(mi);
         }
@@ -1134,7 +1205,7 @@ public sealed class MainWindow : Window
         var menu = new ContextMenu();
         void Add(string text, Action action, string? gesture = null, bool enabled = true)
         {
-            var mi = new MenuItem { Header = text, IsEnabled = enabled, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture) };
+            var mi = new MenuItem { Header = text, Icon = MenuIcon(text), IsEnabled = enabled, InputGesture = gesture is null ? null : KeyGesture.Parse(gesture) };
             mi.Click += (_, _) => action();
             menu.Items.Add(mi);
         }

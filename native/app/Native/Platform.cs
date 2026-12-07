@@ -19,6 +19,7 @@ public static partial class Platform
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr fe_platform_open_terminal(string dir);
     [LibraryImport(Lib)] private static partial IntPtr fe_platform_trash_dir();
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr fe_platform_thumbnail(string path, int maxPx, out nuint length);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] private static partial IntPtr fe_platform_icon(string path, int px, out nuint length);
 
     /// <summary>NULL means success; anything else is an error sentence to show.</summary>
     private static string? Error(IntPtr p)
@@ -37,9 +38,13 @@ public static partial class Platform
     /// A Quick Look thumbnail as PNG bytes, or null when the file has none.
     /// Blocks for up to a few seconds: call it off the UI thread.
     /// </summary>
-    public static byte[]? Thumbnail(string path, int maxPx)
+    public static byte[]? Thumbnail(string path, int maxPx) => Take(fe_platform_thumbnail(path, maxPx, out var length), length);
+
+    /// <summary>The icon Finder shows for <paramref name="path"/> (an app's own icon), as PNG bytes.</summary>
+    public static byte[]? FinderIcon(string path, int px) => Take(fe_platform_icon(path, px, out var length), length);
+
+    private static byte[]? Take(IntPtr p, nuint length)
     {
-        var p = fe_platform_thumbnail(path, maxPx, out var length);
         if (p == IntPtr.Zero) return null;
         try
         {

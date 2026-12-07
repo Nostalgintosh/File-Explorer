@@ -4,8 +4,8 @@ using FileExplorer.Native;
 namespace FileExplorer;
 
 /// <summary>
-/// The Windows 11 icon set, read from the 32px tier copied beside the
-/// executable (icons/…). Missing icons fall back to nothing rather than
+/// The Windows 11 icon set, read from the copy of assets/icons beside the
+/// executable (icons/…): the 32px tier for lists, the 256px tier for previews. Missing icons fall back to nothing rather than
 /// failing: a source checkout without generated icons still runs.
 /// </summary>
 public static class Icons
@@ -44,18 +44,49 @@ public static class Icons
 
     public static Bitmap? For(Entry e) => Get(KeyFor(e));
 
-    private static string KeyFor(Entry e) => Formatting.Family(e) switch
+    /// <summary>
+    /// The pack path for an entry, by the Electron build's own tables
+    /// (Generated/FileIconMap.g.cs): special folder names, whole file names,
+    /// then extensions, with a sensible default for each kind.
+    /// </summary>
+    public static string KeyFor(Entry e)
     {
-        "folder" => "folders/folder",
-        "image" => "files/image",
-        "audio" => "files/audio",
-        "video" => "files/media",
-        "archive" => "folders/compress",
-        "document" => "files/document",
-        "code" => "files/configuration",
-        "program" => "files/generic",
-        _ => "files/generic",
-    };
+        var lower = e.Name.ToLowerInvariant();
+        if (e.IsDir)
+        {
+            if (lower.EndsWith(".app")) return "files/windowprogram";
+            return FileIconMap.Folders.GetValueOrDefault(lower, "folders/folder");
+        }
+        return FileIconMap.Names.GetValueOrDefault(lower)
+            ?? FileIconMap.Extensions.GetValueOrDefault(e.Ext)
+            ?? "files/generic";
+    }
+
+    private static readonly Dictionary<string, Bitmap?> Finder = new();
+
+    /// <summary>
+    /// The icon Finder shows for <paramref name="path"/> (an app's own icon, say),
+    /// from the platform layer; null if there's nothing there.
+    /// </summary>
+    public static Bitmap? FromFinder(string path, int px = 32)
+    {
+        var id = $"{path}@{px}";
+        lock (Finder)
+        {
+            if (Finder.TryGetValue(id, out var hit)) return hit;
+            Bitmap? bitmap = null;
+            try
+            {
+                if (Platform.FinderIcon(path, px) is { } png) bitmap = new Bitmap(new MemoryStream(png));
+            }
+            catch
+            {
+                // No icon is fine: callers fall back to the pack.
+            }
+            Finder[id] = bitmap;
+            return bitmap;
+        }
+    }
 
     /// <summary>The navigation pane's icon for a known folder.</summary>
     public static Bitmap? ForPlace(string kind) => Get(kind switch
@@ -66,7 +97,7 @@ public static class Icons
         "pictures" => "folders/pictures",
         "music" => "folders/music",
         "videos" => "folders/videos",
-        "trash" => "files/delete",
+        "trash" => "objects/recyclebinempty",
         _ => "folders/folder",
     });
 }

@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml.Styling;
+using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 
 namespace FileExplorer;
@@ -31,10 +33,25 @@ public sealed class App : Application
             Source = new Uri("avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"),
         });
         RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Default;
+        // Every window, dialogs included, uses the Electron build's type.
+        Styles.Add(new Avalonia.Styling.Style(x => x.Is<Window>())
+        {
+            Setters =
+            {
+                new Avalonia.Styling.Setter(TemplatedControl.FontFamilyProperty, Fonts.Ui),
+                new Avalonia.Styling.Setter(TemplatedControl.FontSizeProperty, Fonts.Body),
+            },
+        });
     }
 
     public override void OnFrameworkInitializationCompleted()
     {
+        if (Environment.GetEnvironmentVariable("FE_CHECK_GLYPHS") == "1")
+        {
+            var failures = Glyphs.CheckAll();
+            Console.WriteLine(failures.Count == 0 ? "glyphs: all parse" : string.Join("\n", failures));
+            Environment.Exit(failures.Count == 0 ? 0 : 1);
+        }
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             // A folder passed on the command line (`open -a "File Explorer" ~/Docs`) opens

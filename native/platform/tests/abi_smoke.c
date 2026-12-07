@@ -77,6 +77,12 @@ int main(void) {
     CHECK(fe_platform_thumbnail("/definitely/not/here.txt", 128, &png_len) == NULL && png_len == 0,
           "no thumbnail for a missing file");
 
+    png = fe_platform_icon("/Applications", 64, &png_len);
+    CHECK(png && png_len > 8 && memcmp(png, "\x89PNG", 4) == 0, "Finder icon is a PNG");
+    fe_platform_free(png);
+    CHECK(fe_platform_icon("/definitely/not/here", 64, &png_len) == NULL && png_len == 0,
+          "no icon for a missing path");
+
     char *missing = fe_platform_open("/definitely/not/here.txt");
     CHECK(missing && strstr(missing, "isn't accessible") != NULL, "open reports a missing file");
     fe_platform_free(missing);

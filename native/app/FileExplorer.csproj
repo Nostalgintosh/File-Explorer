@@ -41,31 +41,9 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
-    <!-- Windows 11 icons, generated into ../../assets/icons by `npm run icons`. -->
-    <None Include="../../assets/icons/**/*.32.png" Condition="Exists('../../assets/icons')">
+    <!-- The whole Windows 11 icon pack, both tiers (generated into ../../assets/icons by `npm run icons`). -->
+    <None Include="../../assets/icons/**/*.png" Condition="Exists('../../assets/icons')">
       <Link>icons/%(RecursiveDir)%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-    <!-- The 256px tier of the icons the preview pane draws large. -->
-    <None Include="../../assets/icons/folders/folder.png;../../assets/icons/folders/compress.png;../../assets/icons/folders/desktop.png;../../assets/icons/folders/documents.png;../../assets/icons/folders/downloads.png;../../assets/icons/folders/pictures.png;../../assets/icons/folders/music.png;../../assets/icons/folders/videos.png" Condition="Exists('../../assets/icons')">
-      <Link>icons/folders/%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-    <None Include="../../assets/icons/files/image.png;../../assets/icons/files/audio.png;../../assets/icons/files/media.png;../../assets/icons/files/document.png;../../assets/icons/files/configuration.png;../../assets/icons/files/generic.png;../../assets/icons/files/delete.png;../../assets/icons/files/disc.png" Condition="Exists('../../assets/icons')">
-      <Link>icons/files/%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-    <!-- Home's empty states. -->
-    <None Include="../../assets/icons/objects/recent.png" Condition="Exists('../../assets/icons')">
-      <Link>icons/objects/%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-    <None Include="../../assets/icons/emblems/star.png" Condition="Exists('../../assets/icons')">
-      <Link>icons/emblems/%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>

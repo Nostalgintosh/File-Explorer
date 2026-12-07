@@ -162,3 +162,37 @@ unsigned char *fe_platform_thumbnail(const char *path, int max_px, size_t *out_l
 }
 
 }  // extern "C"
+
+unsigned char *fe_platform_icon(const char *path, int px, size_t *out_len) {
+    if (out_len) *out_len = 0;
+    if (!path || !out_len || px <= 0) return nullptr;
+    @autoreleasepool {
+        NSString *p = [NSString stringWithUTF8String:path];
+        if (!p || ![[NSFileManager defaultManager] fileExistsAtPath:p]) return nullptr;
+        NSImage *icon = [[NSWorkspace sharedWorkspace] iconForFile:p];
+        if (!icon) return nullptr;
+
+        // Draw at exactly px×px, so the best representation is picked for the size.
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
+            initWithBitmapDataPlanes:nullptr pixelsWide:px pixelsHigh:px bitsPerSample:8
+                     samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+                         bytesPerRow:0 bitsPerPixel:0];
+        if (!rep) return nullptr;
+        rep.size = NSMakeSize(px, px);
+        NSGraphicsContext *ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        if (!ctx) return nullptr;
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:ctx];
+        ctx.imageInterpolation = NSImageInterpolationHigh;
+        [icon drawInRect:NSMakeRect(0, 0, px, px) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1.0];
+        [NSGraphicsContext restoreGraphicsState];
+
+        NSData *png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        if (png.length == 0) return nullptr;
+        auto *bytes = static_cast<unsigned char *>(std::malloc(png.length));
+        if (!bytes) return nullptr;
+        std::memcpy(bytes, png.bytes, png.length);
+        *out_len = png.length;
+        return bytes;
+    }
+}

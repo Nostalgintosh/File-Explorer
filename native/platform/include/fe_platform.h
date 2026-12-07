@@ -48,6 +48,11 @@ char *fe_platform_trash_dir(void);
  * fe_platform_free. */
 unsigned char *fe_platform_thumbnail(const char *path, int max_px, size_t *out_len);
 
+/* The icon Finder shows for a file, folder or app bundle (an .app's own icon),
+ * px pixels square, as PNG. NULL with *out_len = 0 if the path doesn't exist.
+ * Free with fe_platform_free. Safe to call from any thread. */
+unsigned char *fe_platform_icon(const char *path, int px, size_t *out_len);
+
 #ifdef __cplusplus
 }
 #endif

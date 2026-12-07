@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -63,13 +64,13 @@ public sealed class HomeView : Border
     private readonly StackPanel _recentHeader;
     private readonly StackPanel _rail = new() { Orientation = Orientation.Horizontal, Spacing = 12 };
     private readonly ScrollViewer _railScroll;
-    private readonly TextBlock _chevron = new() { Text = "⌄", FontSize = 14, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ContentControl _chevron = new() { Content = Glyphs.Icon("chevronDown", 12), VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _pills = new() { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 18, 0, 10) };
     private readonly ListBox _list = new() { SelectionMode = SelectionMode.Multiple, Background = Brushes.Transparent };
     private readonly ObservableCollection<HomeRow> _rows = [];
     private readonly StackPanel _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 48), Spacing = 6, IsVisible = false };
     private readonly Image _emptyIcon = new() { Width = 96, Height = 96, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly TextBlock _emptyTitle = new() { FontSize = 16, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock _emptyTitle = new() { FontFamily = Fonts.Display, FontSize = 16, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _emptyDetail = new() { Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Center };
 
     private List<HomeEntry> _items = [];
@@ -116,13 +117,14 @@ public sealed class HomeView : Border
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 8,
-                Children = { _chevron, new TextBlock { Text = "Recent", FontSize = 15, FontWeight = FontWeight.SemiBold } },
+                Children = { _chevron, new TextBlock { Text = "Recent", FontFamily = Fonts.Display, FontSize = 15, FontWeight = FontWeight.SemiBold } },
             },
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             Padding = new Thickness(4, 2),
         };
         ToolTip.SetTip(collapse, "Collapse");
+        AutomationProperties.SetName(collapse, "Recent");
         collapse.Click += (_, _) => { _collapsed = !_collapsed; Render(); };
         _railScroll = new ScrollViewer
         {
@@ -131,8 +133,8 @@ public sealed class HomeView : Border
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Margin = new Thickness(0, 10, 0, 0),
         };
-        var left = RailButton("‹", "Scroll left", -1);
-        var right = RailButton("›", "Scroll right", 1);
+        var left = RailButton("chevronLeft", "Scroll left", -1);
+        var right = RailButton("chevronRight", "Scroll right", 1);
         var header = new DockPanel { LastChildFill = true };
         var nav = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Children = { left, right } };
         DockPanel.SetDock(nav, Dock.Right);
@@ -140,17 +142,18 @@ public sealed class HomeView : Border
         header.Children.Add(collapse);
         _recentHeader = new StackPanel { Children = { header, _railScroll } };
 
-        foreach (var (key, label, icon) in new[] { ("recent", "Recent", "objects/recent"), ("favorites", "Favorites", "emblems/star"), ("shared", "Shared", "folders/folder") })
+        foreach (var (key, label, icon) in new[] { ("recent", "Recent", "clock"), ("favorites", "Favorites", "star"), ("shared", "Shared", "people") })
         {
             var pill = new Button
             {
                 Tag = key,
                 Classes = { "pill" },
+                [AutomationProperties.NameProperty] = label,
                 Content = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = 6,
-                    Children = { new Image { Source = Icons.Get(icon), Width = 16, Height = 16 }, new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } },
+                    Children = { Glyphs.Icon(icon), new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center } },
                 },
             };
             pill.Click += (_, _) => Show(key);
@@ -247,8 +250,7 @@ public sealed class HomeView : Border
     {
         var b = new Button
         {
-            Content = glyph,
-            FontSize = 18,
+            Content = Glyphs.Icon(glyph),
             Width = 30,
             Height = 28,
             Padding = new Thickness(0),
@@ -258,6 +260,7 @@ public sealed class HomeView : Border
             BorderThickness = new Thickness(0),
         };
         ToolTip.SetTip(b, tip);
+        AutomationProperties.SetName(b, tip);
         b.Click += (_, _) =>
         {
             var x = Math.Clamp(_railScroll.Offset.X + direction * 440, 0, Math.Max(0, _rail.Bounds.Width - _railScroll.Viewport.Width));
@@ -320,7 +323,7 @@ public sealed class HomeView : Border
 
         // The carousel belongs to Recent only, as in Explorer.
         _recentHeader.IsVisible = _which == "recent" && visible.Count > 0;
-        _chevron.Text = _collapsed ? "›" : "⌄";
+        _chevron.Content = Glyphs.Icon(_collapsed ? "chevronRight" : "chevronDown", 12);
         _railScroll.IsVisible = !_collapsed;
         _rail.Children.Clear();
         if (_which == "recent" && !_collapsed)

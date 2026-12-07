@@ -33,12 +33,12 @@ public sealed class PreviewPane : Border
     private readonly Image _image = new() { Stretch = Stretch.Uniform, MaxHeight = 300, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _text = new()
     {
-        FontFamily = new FontFamily("Menlo, Consolas, monospace"),
+        FontFamily = Fonts.Mono,
         FontSize = 11,
         TextWrapping = TextWrapping.NoWrap,
     };
     private readonly Border _textBox;
-    private readonly TextBlock _name = new() { FontSize = 16, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 2) };
+    private readonly TextBlock _name = new() { FontFamily = Fonts.Display, FontSize = 16, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 14, 0, 2) };
     private readonly TextBlock _kind = new() { Opacity = 0.7, TextWrapping = TextWrapping.Wrap };
     private readonly Grid _details = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 14, 0, 0) };
     private readonly TextBlock _hint = new() { Opacity = 0.6, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 40, 0, 0) };
