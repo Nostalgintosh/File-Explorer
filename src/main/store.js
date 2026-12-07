@@ -27,6 +27,7 @@ const DEFAULTS = {
   windowButtons: process.platform === 'darwin' ? 'mac' : 'windows',
   globalHotkey: '',                // system-wide shortcut; empty = disabled
   accent: '#0a5dc2',
+  welcomed: false,                 // first-launch welcome shown
   launchTo: 'home',               // home | thispc | custom
   customLaunchPath: '',
   pinned: [],                     // [{name, path, icon}]

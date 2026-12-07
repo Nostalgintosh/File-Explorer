@@ -10,8 +10,11 @@ import fsp from 'node:fs/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { shell } from 'electron';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { humanError } from './fs-service.js';
+
+const run = promisify(execFile);
 
 /**
  * Explorer's collision naming: `report.txt` -> `report (2).txt` -> `report (3).txt`.
@@ -162,6 +165,10 @@ async function copyTree(from, to, onBytes, signal) {
     await fsp.chmod(to, st.mode).catch(() => {});
     return;
   }
+  if (!st.isFile()) {
+    // A FIFO or socket would block a read stream forever; Explorer skips devices too.
+    throw Object.assign(new Error(`${path.basename(from)} is a special file and can’t be copied.`), { code: 'ESPECIAL' });
+  }
   await copyFileStreaming(from, to, onBytes, signal);
 }
 
@@ -200,6 +207,13 @@ export async function transfer(mode, sources, destDir, onProgress, signal = { ca
         continue;
       }
 
+      // Moving something into the folder it already lives in changes nothing;
+      // without this it would be renamed to "name (2)".
+      if (mode === 'move' && path.resolve(path.dirname(src)) === path.resolve(destDir)) {
+        results.push({ src, ok: true, path: src, unchanged: true });
+        continue;
+      }
+
       dest = await uniquePath(destDir, name, st.isDirectory());
 
       if (mode === 'move') {
@@ -233,7 +247,7 @@ export async function transfer(mode, sources, destDir, onProgress, signal = { ca
         if (dest) await fsp.rm(dest, { recursive: true, force: true }).catch(() => {});
         break;
       }
-      results.push({ src, ok: false, error: humanError(err, src) });
+      results.push({ src, ok: false, error: err.code === 'ESPECIAL' ? err.message : humanError(err, src) });
     }
   }
 
@@ -243,6 +257,8 @@ export async function transfer(mode, sources, destDir, onProgress, signal = { ca
 
 /** Send to the platform trash (Recycle Bin). */
 export async function trash(paths) {
+  // Imported here so the rest of this module can be tested under plain Node.
+  const { shell } = await import('electron');
   const results = [];
   for (const p of paths) {
     try {
@@ -272,19 +288,86 @@ export async function deletePermanently(paths) {
 /**
  * "Compress to ZIP file" — shells out to the system `zip`, which exists on
  * macOS by default and on essentially every Linux desktop.
+ *
+ * Items are added relative to their own parent folder, so the archive holds
+ * `report.txt` rather than `/Users/me/Documents/report.txt` — even when the
+ * selection comes from search results spread across several folders.
  */
 export async function compress(paths, destDir) {
-  const { execFile } = await import('node:child_process');
-  const { promisify } = await import('node:util');
-  const run = promisify(execFile);
-
-  const base = paths.length === 1 ? path.basename(paths[0]).replace(/\.[^.]+$/, '') : path.basename(destDir);
+  if (!paths.length) return { ok: false, error: 'Nothing to compress.' };
+  // Explorer names the archive after a single item (a file minus its extension,
+  // a folder in full), or after the containing folder for several.
+  let base;
+  if (paths.length === 1) {
+    const only = paths[0];
+    let isDir = false;
+    try {
+      isDir = (await fsp.stat(only)).isDirectory();
+    } catch {
+      /* fall through with the file rule */
+    }
+    base = isDir ? path.basename(only) : path.basename(only).replace(/\.[^.]+$/, '') || path.basename(only);
+  } else {
+    base = path.basename(destDir) || 'Archive';
+  }
   const out = await uniquePath(destDir, `${base}.zip`, false);
+
+  const byParent = new Map();
+  for (const p of paths) {
+    const parent = path.dirname(p);
+    if (!byParent.has(parent)) byParent.set(parent, []);
+    byParent.get(parent).push(path.basename(p));
+  }
   try {
-    await run('zip', ['-r', '-q', out, ...paths.map((p) => path.basename(p))], { cwd: destDir });
+    // `zip` appends to an existing archive, so each parent folder is one pass.
+    // -y stores symlinks as links instead of following them into loops.
+    for (const [parent, names] of byParent) {
+      await run('zip', ['-r', '-q', '-y', out, '--', ...names], { cwd: parent, maxBuffer: 16 * 1024 * 1024 });
+    }
     return { ok: true, path: out };
   } catch (err) {
-    return { ok: false, error: `Couldn’t compress these items. ${err.message}` };
+    await fsp.rm(out, { force: true }).catch(() => {});
+    return { ok: false, error: `Couldn’t compress these items. ${err.stderr?.toString().trim() || err.message}` };
+  }
+}
+
+/** Archive types Extract All understands. */
+export const EXTRACTABLE = /\.zip$/i;
+
+/**
+ * "Extract All" — unpack a .zip into a new folder named after it, next to it
+ * (or inside `destDir` when given), never overwriting anything already there.
+ */
+export async function extract(archive, destDir = path.dirname(archive)) {
+  if (!EXTRACTABLE.test(archive)) return { ok: false, error: `${path.basename(archive)} isn’t a ZIP file.` };
+  const stem = path.basename(archive).replace(EXTRACTABLE, '') || 'Extracted';
+  const target = await uniquePath(destDir, stem, true);
+  try {
+    await fsp.mkdir(target, { recursive: true });
+    if (process.platform === 'darwin') {
+      // ditto keeps resource forks and extended attributes intact.
+      await run('ditto', ['-x', '-k', archive, target], { maxBuffer: 16 * 1024 * 1024 });
+    } else {
+      await run('unzip', ['-q', '-n', archive, '-d', target], { maxBuffer: 16 * 1024 * 1024 });
+    }
+    // An archive that wraps everything in one folder of the same name shouldn't
+    // produce "report/report/…": lift the single child up a level.
+    const children = (await fsp.readdir(target)).filter((n) => n !== '__MACOSX');
+    if (children.length === 1 && children[0] === stem) {
+      const inner = path.join(target, stem);
+      if ((await fsp.stat(inner)).isDirectory()) {
+        const temp = `${target}.extracting-${Date.now()}`;
+        await fsp.rename(inner, temp);
+        await fsp.rm(target, { recursive: true, force: true });
+        await fsp.rename(temp, target);
+      }
+    }
+    await fsp.rm(path.join(target, '__MACOSX'), { recursive: true, force: true }).catch(() => {});
+    return { ok: true, path: target };
+  } catch (err) {
+    await fsp.rm(target, { recursive: true, force: true }).catch(() => {});
+    const detail = err.stderr?.toString().trim();
+    return { ok: false, error: `Couldn’t extract ${path.basename(archive)}. ${detail || humanError(err, archive)}` };
   }
 }
 

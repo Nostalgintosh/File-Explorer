@@ -1,6 +1,6 @@
 # File Explorer
 
-**Release** [y2027.4 SV v1.0.1](./package.json) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
+**Release** [y2027.4 SV v1.1.0](./package.json) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
 
 Windows 11's File Explorer, rebuilt for macOS and Linux, with a Liquid Glass finish.
 
@@ -332,6 +332,14 @@ an arbitrary path.
 ```bash
 npm start          # run under Electron against your real filesystem
 npm run dev        # same, plus renderer console output in the terminal
+npm test           # file-operation and version tests (plain Node, no Electron)
+```
+
+To run a source checkout beside an installed copy, give it its own profile —
+otherwise the single-instance lock hands every launch to the installed app:
+
+```bash
+FILE_EXPLORER_PROFILE=/tmp/fe-dev npm run dev
 ```
 
 The UI can also be developed in a plain browser, which is much faster to iterate on:

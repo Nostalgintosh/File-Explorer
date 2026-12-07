@@ -37,7 +37,7 @@ export function fileMenu(entries, actions) {
         { icon: 'cut', label: 'Cut', action: actions.cut },
         { icon: 'copy', label: 'Copy', action: actions.copy },
         { icon: 'paste', label: 'Paste', action: actions.paste, disabled: !store.clipboard.paths.length },
-        { icon: 'rename', label: 'Rename', action: actions.rename, disabled: virtual || entries.length !== 1 },
+        { icon: 'rename', label: 'Rename', action: actions.rename, disabled: virtual },
         { icon: 'share', label: 'Share', action: actions.share },
         { icon: 'delete', label: 'Delete', action: actions.delete, danger: true },
       ],
@@ -66,13 +66,16 @@ export function fileMenu(entries, actions) {
 
     { type: 'separator' },
 
+    single && !single.isDir && /\.zip$/i.test(single.name) && actions.canExtract() && {
+      label: 'Extract All…', icon: 'compress', action: actions.extract,
+    },
     { label: 'Compress to ZIP file', icon: 'compress', action: actions.compress },
-    { label: 'Copy as path', icon: 'copy', accel: IS_MAC() ? '⌥⌘C' : 'Ctrl+Shift+C', action: actions.copyPath },
+    { label: 'Copy as path', icon: 'copy', accel: modShift('C'), action: actions.copyPath },
     { label: 'Create shortcut', icon: 'shortcut', action: actions.createShortcut },
 
     { type: 'separator' },
 
-    { label: 'Rename', icon: 'rename', accel: IS_MAC() ? '↩' : 'F2', disabled: virtual || entries.length !== 1, action: actions.rename },
+    { label: entries.length > 1 ? `Rename ${entries.length} items…` : 'Rename', icon: 'rename', accel: 'F2', disabled: virtual, action: actions.rename },
     { label: 'Delete', icon: 'delete', accel: IS_MAC() ? '⌘⌫' : 'Del', danger: true, action: actions.delete },
 
     { type: 'separator' },
@@ -316,5 +319,9 @@ export function overflowMenu(actions) {
     { type: 'separator' },
     IS_MAC() && !store.env.web && { label: 'Set Up File Explorer…', icon: 'monitor', action: actions.setup },
     { label: 'Options', icon: 'properties', action: actions.options },
+    { type: 'separator' },
+    { label: 'Keyboard shortcuts', action: actions.shortcuts },
+    actions.canCheckUpdates() && { label: 'Check for updates…', icon: 'refresh', action: actions.checkUpdates },
+    { label: 'About File Explorer', icon: 'info', action: actions.about },
   ].filter(Boolean);
 }

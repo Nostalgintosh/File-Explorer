@@ -4,7 +4,8 @@
  * The renderer draws the tab strip in the title bar. On macOS, AppKit owns the
  * close, minimize and zoom/full-screen buttons.
  */
-import { app, BrowserWindow, ipcMain, nativeTheme, dialog, shell, Menu, screen, nativeImage } from 'electron';
+import { app, BrowserWindow, ipcMain, nativeTheme, dialog, shell, Menu, screen, nativeImage, net } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -19,9 +20,56 @@ import * as watcher from './watcher.js';
 import { IS_MAC, backdropTier, macOSMajor, desktopEnvironment } from './platform.js';
 import * as macos from './macos.js';
 import { setIconCacheDir } from './cloud.js';
+import { compareVersions, versionFromTag } from './version.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..', '..');
+
+/** Release identity, read from the bundled package.json so it can't drift. */
+const PKG = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+})();
+const RELEASE = {
+  version: PKG.version || app.getVersion(),
+  label: PKG.releaseLabel || `v${PKG.version || app.getVersion()}`,
+  repo: 'https://github.com/Nostalgintosh/File-Explorer',
+};
+
+/** Only these hosts may be opened from inside the app's own UI. */
+const EXTERNAL_ALLOWED = /^https:\/\/(github\.com|www\.github\.com)\//;
+
+/**
+ * Ask GitHub for the latest published release. Runs only when the user picks
+ * Check for Updates; the app never phones home on its own.
+ */
+async function checkForUpdates() {
+  const api = RELEASE.repo.replace('https://github.com/', 'https://api.github.com/repos/') + '/releases/latest';
+  try {
+    const response = await net.fetch(api, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'File-Explorer' } });
+    if (response.status === 404) return { ok: true, current: RELEASE.version, latest: null, newer: false, url: `${RELEASE.repo}/releases` };
+    if (!response.ok) return { ok: false, error: `GitHub answered ${response.status}.` };
+    const data = await response.json();
+    // Tags look like "y2027.4-SV-v1.0.2"; the version is the part after the last 'v'.
+    const tag = String(data.tag_name || '');
+    const latest = versionFromTag(tag);
+    const dmg = (data.assets || []).find((a) => /\.dmg$/i.test(a.name));
+    return {
+      ok: true,
+      current: RELEASE.version,
+      latest,
+      name: data.name || tag,
+      newer: compareVersions(latest, RELEASE.version) > 0,
+      url: data.html_url || `${RELEASE.repo}/releases`,
+      download: dmg?.browser_download_url || null,
+    };
+  } catch (err) {
+    return { ok: false, error: 'Couldn’t reach GitHub. Check your internet connection and try again.' };
+  }
+}
 
 /** Backdrop tier is probed once at startup and handed to every window. */
 let TIER = 'opaque';
@@ -231,6 +279,14 @@ function registerIpc() {
     userName: os.userInfo().username,
     fullName: os.userInfo().username,
     hostName: os.hostname(),
+    version: RELEASE.version,
+    releaseLabel: RELEASE.label,
+    repo: RELEASE.repo,
+    packaged: app.isPackaged,
+    arch: process.arch,
+    firstRun: !store.get().welcomed,
+    // Launched straight off the disk image: offer to move into Applications.
+    runningFromDiskImage: IS_MAC && app.isPackaged && !app.isInApplicationsFolder() && app.getPath('exe').startsWith('/Volumes/'),
     sep: path.sep,
     dark: nativeTheme.shouldUseDarkColors,
     versions: { electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node },
@@ -306,6 +362,7 @@ function registerIpc() {
   handle('ops:delete', (e, paths) => ops.deletePermanently(paths));
   handle('ops:compress', (e, paths, dest) => ops.compress(paths, dest));
   handle('ops:shortcut', (e, target, dest) => ops.createShortcut(target, dest));
+  handle('ops:extract', (e, archive, dest) => ops.extract(archive, dest));
 
   /** In-flight transfers, so the progress dialog's Cancel button can reach them. */
   const transfers = new Map();
@@ -440,6 +497,34 @@ function registerIpc() {
   handle('window:isMaximized', (e) => ({ ok: true, maximized: !!senderWindow(e)?.isMaximized() }));
   handle('window:new', (e, startPath) => (createWindow(startPath), { ok: true }));
 
+  /**
+   * Text editing for a focused input. The native Edit menu's shortcuts are
+   * file commands; when the user is typing in the address bar, search box or a
+   * rename field, the renderer sends them back here as plain text edits.
+   */
+  const EDITS = new Set(['undo', 'redo', 'cut', 'copy', 'paste', 'selectAll', 'delete']);
+  handle('window:edit', (e, command) => {
+    if (!EDITS.has(command)) return { ok: false };
+    e.sender[command]();
+    return { ok: true };
+  });
+
+  /* --- application ---------------------------------------------------- */
+  handle('app:checkUpdates', () => checkForUpdates());
+  handle('app:openExternal', async (e, url) => {
+    if (!EXTERNAL_ALLOWED.test(String(url))) return { ok: false, error: 'That link isn’t allowed.' };
+    await shell.openExternal(url);
+    return { ok: true };
+  });
+  handle('app:moveToApplications', () => {
+    // Relaunches from /Applications on success; returns false if declined or failed.
+    try {
+      return { ok: app.moveToApplicationsFolder() };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+
   /* --- dialogs -------------------------------------------------------- */
   handle('dialog:message', async (event, opts) => {
     const win = senderWindow(event);
@@ -466,6 +551,12 @@ function registerIpc() {
 }
 
 /* ------------------------------------------------------------- app lifecycle */
+
+// Development: a separate profile, so a source checkout can run beside the
+// installed app without the single-instance lock handing off to it.
+if (!app.isPackaged && process.env.FILE_EXPLORER_PROFILE) {
+  app.setPath('userData', path.resolve(process.env.FILE_EXPLORER_PROFILE));
+}
 
 // A second `open` of the app should focus the existing window, not spawn a rival.
 if (!app.requestSingleInstanceLock()) {
@@ -541,10 +632,20 @@ app.on('window-all-closed', () => {
   if (!IS_MAC) app.quit();
 });
 
-app.on('before-quit', async () => {
+/**
+ * Electron doesn't await async 'before-quit' listeners, so a settings change in
+ * the last moments before quitting was lost. Hold the quit until it is on disk.
+ */
+let quitFlushed = false;
+app.on('before-quit', (event) => {
   watcher.unwatchAll();
   macos.releaseHotkeys();
-  await store.flush();
+  if (quitFlushed) return;
+  event.preventDefault();
+  store.flush().finally(() => {
+    quitFlushed = true;
+    app.quit();
+  });
 });
 
 /**
@@ -566,7 +667,8 @@ function buildAppMenu() {
       ? [{
           label: 'File Explorer',
           submenu: [
-            { role: 'about' },
+            { label: 'About File Explorer', click: () => send('about') },
+            { label: 'Check for Updates…', click: () => send('check-updates') },
             { type: 'separator' },
             { label: 'Set Up File Explorer…', click: () => send('setup') },
             { label: 'Options…', accelerator: 'Cmd+,', click: () => send('options') },
@@ -585,8 +687,8 @@ function buildAppMenu() {
         { label: 'New Folder', accelerator: 'CmdOrCtrl+Shift+N', click: () => send('new-folder') },
         { type: 'separator' },
         { label: 'Open', accelerator: 'CmdOrCtrl+O', click: () => send('open') },
-        { label: 'Rename', accelerator: 'F2', click: () => send('rename') },
-        { label: 'Properties', accelerator: 'Alt+Return', click: () => send('properties') },
+        { label: 'Extract All…', click: () => send('extract') },
+        { label: 'Properties', accelerator: IS_MAC ? 'Cmd+I' : 'Alt+Return', click: () => send('properties') },
         { type: 'separator' },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => send('close-tab') },
         IS_MAC ? { role: 'close', label: 'Close Window', accelerator: 'Cmd+Shift+W' } : { role: 'quit' },
@@ -595,6 +697,9 @@ function buildAppMenu() {
     {
       label: 'Edit',
       submenu: [
+        { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: () => send('undo') },
+        { label: 'Redo', accelerator: IS_MAC ? 'Cmd+Shift+Z' : 'Ctrl+Y', click: () => send('redo') },
+        { type: 'separator' },
         { label: 'Cut', accelerator: 'CmdOrCtrl+X', click: () => send('cut') },
         { label: 'Copy', accelerator: 'CmdOrCtrl+C', click: () => send('copy') },
         { label: 'Paste', accelerator: 'CmdOrCtrl+V', click: () => send('paste') },
@@ -602,6 +707,7 @@ function buildAppMenu() {
         { label: 'Select All', accelerator: 'CmdOrCtrl+A', click: () => send('select-all') },
         { label: 'Invert Selection', click: () => send('invert-selection') },
         { type: 'separator' },
+        { label: 'Rename', accelerator: 'F2', click: () => send('rename') },
         { label: 'Delete', accelerator: IS_MAC ? 'Cmd+Backspace' : 'Delete', click: () => send('delete') },
         { label: 'Find', accelerator: 'CmdOrCtrl+F', click: () => send('search') },
       ],
@@ -628,7 +734,8 @@ function buildAppMenu() {
         { label: 'Refresh', accelerator: 'CmdOrCtrl+R', click: () => send('refresh') },
         { type: 'separator' },
         { role: 'togglefullscreen' },
-        { role: 'toggleDevTools' },
+        // Developer tools only in a source checkout, not in the shipped app.
+        ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }]),
         { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' },
       ],
     },
@@ -645,6 +752,17 @@ function buildAppMenu() {
       ],
     },
     { role: 'windowMenu' },
+    {
+      role: 'help',
+      submenu: [
+        { label: 'File Explorer Help', click: () => shell.openExternal(`${RELEASE.repo}#readme`) },
+        { label: 'Keyboard Shortcuts', click: () => send('shortcuts') },
+        { label: 'Release Notes', click: () => shell.openExternal(`${RELEASE.repo}/releases`) },
+        { type: 'separator' },
+        { label: 'Report an Issue…', click: () => shell.openExternal(`${RELEASE.repo}/issues/new`) },
+        ...(IS_MAC ? [] : [{ type: 'separator' }, { label: 'Check for Updates…', click: () => send('check-updates') }, { label: 'About File Explorer', click: () => send('about') }]),
+      ],
+    },
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

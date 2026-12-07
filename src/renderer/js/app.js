@@ -14,7 +14,7 @@ import { FileView } from './fileview.js';
 import { HomeView } from './home.js';
 import { DetailsPane, PreviewPane } from './panes.js';
 import { openMenu, isMenuOpen } from './menu.js';
-import { showDialog, confirmDialog, toast, transferDialog } from './dialog.js';
+import { showDialog, confirmDialog, promptDialog, toast, transferDialog } from './dialog.js';
 import * as menudefs from './menudefs.js';
 import * as quicklook from './quicklook.js';
 import * as setup from './setup.js';
@@ -97,6 +97,48 @@ class App {
     this.chrome.renderTabs();
     this.sidebar.render();
     document.body.dataset.ready = 'true';
+
+    this.firstLaunch();
+  }
+
+  /**
+   * Run once per install: offer to move a copy launched straight off the disk
+   * image into Applications, then a short welcome for a first-time user.
+   */
+  async firstLaunch() {
+    const env = store.env;
+    if (env.runningFromDiskImage && window.explorer.app?.moveToApplications) {
+      const move = await confirmDialog({
+        title: 'Move to Applications?',
+        message: 'File Explorer is running from the disk image. Move it to your Applications folder so it keeps working after you eject the disk image?',
+        confirmLabel: 'Move to Applications',
+        cancelLabel: 'Not now',
+      });
+      if (move) {
+        const result = await window.explorer.app.moveToApplications();
+        if (!result.ok) toast({ kind: 'error', title: 'Couldn’t move File Explorer', message: result.error || 'Drag it into Applications yourself.' });
+        return; // On success the app relaunches from Applications.
+      }
+    }
+    if (!env.firstRun || env.web) return;
+    await this.setSettings({ welcomed: true });
+    const isMac = env.platform === 'darwin';
+    const result = await showDialog({
+      title: 'Welcome to File Explorer',
+      message: 'Windows 11’s File Explorer, rebuilt for your Mac with a Liquid Glass finish.',
+      detail: [
+        'A few things to try:',
+        '•  Right-click anywhere for Explorer’s menus',
+        `•  Space previews a file; ${isMac ? '⌘' : 'Ctrl+'}T opens a tab`,
+        '•  The ⋯ menu has view options, shortcuts and About',
+        isMac ? '\nSet Up File Explorer adds it to Finder’s right-click menu, installs the `explorer` command, and more.' : '',
+      ].join('\n'),
+      buttons: [
+        ...(isMac ? [{ label: 'Set Up File Explorer…', value: 'setup', primary: true }] : []),
+        { label: 'Get started', value: 'ok', primary: !isMac, cancel: true },
+      ],
+    });
+    if (result.value === 'setup') setup.open();
   }
 
   /**
@@ -648,8 +690,9 @@ class App {
       /* --- modify ---------------------------------------------------- */
       rename: () => {
         const entries = selected();
-        if (entries.length !== 1) return;
-        this.fileView.beginRename(entries[0].path);
+        if (!entries.length || isVirtual(store.activeTab.path)) return;
+        if (entries.length === 1) return this.fileView.beginRename(entries[0].path);
+        this.batchRename(entries);
       },
       delete: () => this.deleteSelection(false),
       deletePermanently: () => this.deleteSelection(true),
@@ -750,7 +793,10 @@ class App {
       navigate: (path) => this.navigate(path),
       canUndo: () => this.undoStack.length > 0,
       undo: () => this.undo(),
-      properties: () => this.showProperties(selected()[0]),
+      properties: () => {
+        const entries = selected();
+        this.showProperties(entries[0], entries.length > 1 ? entries : null);
+      },
       pathProperties: async (path) => {
         const result = await window.explorer.stat(path);
         if (result.ok) this.showProperties(result.entry);
@@ -764,6 +810,26 @@ class App {
       options: () => this.showOptions(),
       setup: () => setup.open(),
       quickLook: () => this.toggleQuickLook(),
+
+      /* --- archives --------------------------------------------------- */
+      canExtract: () => typeof window.explorer.extract === 'function',
+      extract: async () => {
+        const entry = selected()[0];
+        if (!entry || entry.isDir || !window.explorer.extract) return;
+        const result = await window.explorer.extract(entry.path, dirname(entry.path));
+        if (!result.ok) return toast({ kind: 'error', title: 'Couldn’t extract', message: result.error });
+        this.pushUndo({ kind: 'create', path: result.path });
+        await this.refresh();
+        const tab = store.activeTab;
+        store.setSelection(tab, [result.path], { anchor: result.path, focused: result.path });
+        toast({ kind: 'success', message: `Extracted to ${basename(result.path)}.`, timeout: 3000 });
+      },
+
+      /* --- about & help ----------------------------------------------- */
+      about: () => this.showAbout(),
+      shortcuts: () => this.showShortcuts(),
+      canCheckUpdates: () => !!window.explorer.app?.checkUpdates,
+      checkUpdates: () => this.checkUpdates(),
     };
     return this._actions;
   }
@@ -863,6 +929,131 @@ class App {
     store.setSelection(tab, [result.path], { anchor: result.path, focused: result.path });
   }
 
+  /**
+   * Renaming several items at once works as it does in Explorer: one new name,
+   * numbered "Name (1)", "Name (2)"…, each item keeping its own extension.
+   * Items are numbered in the order they are listed.
+   */
+  async batchRename(entries) {
+    const order = new Map(this.fileView.view.map((e, i) => [e.path, i]));
+    const sorted = [...entries].sort((a, b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0));
+    const first = sorted[0];
+    const firstDot = first.isDir ? -1 : first.name.lastIndexOf('.');
+    const suggestion = firstDot > 0 ? first.name.slice(0, firstDot) : first.name;
+
+    const base = (await promptDialog({
+      title: `Rename ${sorted.length} items`,
+      message: 'Each item gets this name followed by a number, and keeps its own extension.',
+      value: suggestion,
+      selectStem: false,
+    }))?.trim();
+    if (!base) return;
+
+    const renamed = [];
+    const failures = [];
+    for (let i = 0; i < sorted.length; i++) {
+      const entry = sorted[i];
+      const dot = entry.isDir ? -1 : entry.name.lastIndexOf('.');
+      const ext = dot > 0 ? entry.name.slice(dot) : '';
+      const name = `${base} (${i + 1})${ext}`;
+      if (name === entry.name) continue;
+      const result = await window.explorer.rename(entry.path, name);
+      if (result.ok) {
+        renamed.push(result.path);
+        this.pushUndo({ kind: 'rename', from: result.path, to: entry.path });
+      } else {
+        failures.push(`${entry.name}: ${result.error}`);
+      }
+    }
+    await this.refresh();
+    if (renamed.length) store.setSelection(store.activeTab, renamed, { anchor: renamed[0], focused: renamed[0] });
+    if (failures.length) {
+      toast({ kind: 'error', title: `Couldn’t rename ${pluralItems(failures.length)}`, message: failures[0] });
+    }
+  }
+
+  /* ----------------------------------------------------------------- about */
+
+  async showAbout() {
+    const env = store.env;
+    const lines = [
+      env.releaseLabel ? `Version ${env.releaseLabel}` : null,
+      env.versions?.electron ? `Electron ${env.versions.electron} · Chromium ${env.versions.chrome} · ${env.arch || ''}`.trim() : null,
+      '',
+      'Copyright © 2026 Matthew Coto. MIT License.',
+      'Windows 11 icons from the WindowsIcons pack (HaydenReeve).',
+    ].filter((line) => line !== null);
+    const canOpen = !!window.explorer.app?.openExternal && env.repo;
+    const result = await showDialog({
+      title: 'File Explorer',
+      message: 'Windows 11’s File Explorer, rebuilt for macOS and Linux with a Liquid Glass finish.',
+      detail: lines.join('\n'),
+      buttons: [
+        ...(canOpen ? [{ label: 'GitHub', value: 'github' }] : []),
+        ...(this.actions.canCheckUpdates() ? [{ label: 'Check for updates', value: 'updates' }] : []),
+        { label: 'OK', value: 'ok', primary: true, cancel: true },
+      ],
+    });
+    if (result.value === 'github') window.explorer.app.openExternal(env.repo);
+    if (result.value === 'updates') this.checkUpdates();
+  }
+
+  async checkUpdates() {
+    if (!window.explorer.app?.checkUpdates) return;
+    const dismiss = toast({ kind: 'info', message: 'Checking for updates…', timeout: 0 });
+    const result = await window.explorer.app.checkUpdates();
+    dismiss();
+    if (!result.ok) return toast({ kind: 'error', title: 'Couldn’t check for updates', message: result.error });
+    if (!result.latest) {
+      return toast({ kind: 'info', message: 'No releases have been published yet.', timeout: 4000 });
+    }
+    if (!result.newer) {
+      return toast({ kind: 'success', title: 'You’re up to date', message: `File Explorer ${result.current} is the latest version.`, timeout: 4000 });
+    }
+    const choice = await showDialog({
+      title: 'An update is available',
+      message: `File Explorer ${result.latest} is available. You have ${result.current}.`,
+      detail: 'Download the new disk image, quit File Explorer, and drag the new version into Applications to replace this one.',
+      buttons: [
+        { label: result.download ? 'Download' : 'View release', value: 'go', primary: true },
+        { label: 'Later', value: null, cancel: true },
+      ],
+    });
+    if (choice.value === 'go') window.explorer.app.openExternal(result.download || result.url);
+  }
+
+  showShortcuts() {
+    const mac = store.env.platform === 'darwin';
+    const m = (k) => (mac ? `⌘${k}` : `Ctrl+${k}`);
+    const ms = (k) => (mac ? `⇧⌘${k}` : `Ctrl+Shift+${k}`);
+    const rows = [
+      ['Open / go into', mac ? `Enter or ${m('↓')}` : 'Enter'],
+      ['Up one level', mac ? m('↑') : 'Alt+↑'],
+      ['Back / Forward', mac ? `${m('[')}  ${m(']')}` : 'Alt+←  Alt+→'],
+      ['Quick Look', 'Space'],
+      ['Rename (several = numbered)', 'F2'],
+      ['Move to Recycle Bin', mac ? m('⌫') : 'Delete'],
+      ['Delete permanently', 'Shift+Delete'],
+      ['New folder', ms('N')],
+      ['New tab / Close tab', `${m('T')}  ${m('W')}`],
+      ['New window', m('N')],
+      ['Search', m('F')],
+      ['Address bar', m('L')],
+      ['Copy as path', ms('C')],
+      ['Show hidden items', ms('.')],
+      ['View modes', `${ms('1')} … ${ms('8')}`],
+      ['Properties', mac ? m('I') : 'Alt+Enter'],
+      ['Undo', m('Z')],
+    ];
+    const width = Math.max(...rows.map(([label]) => label.length)) + 3;
+    return showDialog({
+      title: 'Keyboard shortcuts',
+      wide: true,
+      detail: rows.map(([label, keys]) => label.padEnd(width, ' ') + keys).join('\n'),
+      buttons: [{ label: 'OK', value: 'ok', primary: true, cancel: true }],
+    });
+  }
+
   /* ----------------------------------------------------------------- undo */
 
   pushUndo(record) {
@@ -889,20 +1080,95 @@ class App {
 
   /* ============================================================== dialogs */
 
-  async showProperties(entry) {
-    if (!entry) return;
-    const lines = [
+  /**
+   * Properties for one item or a whole selection. Folder sizes are counted
+   * live, the way Explorer's General tab ticks upward, and the count stops as
+   * soon as the dialog closes.
+   */
+  async showProperties(entry, entries = null) {
+    const many = entries && entries.length > 1 ? entries : null;
+    if (!entry && !many) return;
+    const jobs = [];
+
+    if (many) {
+      const files = many.filter((e) => !e.isDir);
+      const folders = many.filter((e) => e.isDir);
+      const parents = new Set(many.map((e) => dirname(e.path)));
+      const fileBytes = files.reduce((sum, e) => sum + (e.size || 0), 0);
+      const describe = (bytes, extraFiles, pending) => [
+        `Contains:  ${files.length + extraFiles} file${files.length + extraFiles === 1 ? '' : 's'}${folders.length ? `, ${folders.length} folder${folders.length === 1 ? '' : 's'}` : ''}`,
+        `Location:  ${parents.size === 1 ? [...parents][0] : 'Various folders'}`,
+        `Size:  ${formatSize(bytes)} (${formatBytes(bytes)})${pending ? '  — counting…' : ''}`,
+      ].join('\n');
+      await showDialog({
+        title: `${many.length} items selected`,
+        detail: describe(fileBytes, 0, folders.length > 0),
+        buttons: [{ label: 'OK', value: 'ok', primary: true }],
+        onOpen: ({ setDetail }) => {
+          if (!folders.length || !window.explorer.folderSize) return;
+          const totals = new Map();
+          const repaint = (pending) => {
+            let bytes = fileBytes;
+            let count = 0;
+            for (const t of totals.values()) { bytes += t.bytes || 0; count += t.files || 0; }
+            setDetail(describe(bytes, count, pending));
+          };
+          const finished = new Set();
+          for (const folder of folders) {
+            const job = window.explorer.folderSize(folder.path, (p) => {
+              // A late progress tick must not undo a finished total.
+              if (finished.has(folder.path)) return;
+              totals.set(folder.path, p);
+              repaint(true);
+            });
+            jobs.push(job);
+            job.promise.then((r) => {
+              finished.add(folder.path);
+              if (r?.ok) totals.set(folder.path, { ...totals.get(folder.path), ...r });
+              repaint(finished.size < folders.length);
+            });
+          }
+        },
+        onClose: () => jobs.forEach((job) => job.cancel()),
+      });
+      return;
+    }
+
+    const lines = (size) => [
       ['Type', kindOf(entry)],
       ['Location', dirname(entry.path)],
-      ['Size', entry.isDir ? 'Calculating…' : `${formatSize(entry.size)} (${formatBytes(entry.size)})`],
+      ['Size', size],
       ['Created', formatDate(entry.birthtime)],
       ['Modified', formatDate(entry.mtime)],
       ['Accessed', formatDate(entry.atime)],
-    ];
+    ].map(([k, v]) => `${k}:  ${v}`).join('\n');
+    const canCount = entry.isDir && !isVirtual(entry.path) && window.explorer.folderSize;
+
     await showDialog({
       title: entry.name,
-      detail: lines.map(([k, v]) => `${k}:  ${v}`).join('\n'),
+      detail: lines(entry.isDir ? (canCount ? 'Calculating…' : '—') : `${formatSize(entry.size)} (${formatBytes(entry.size)})`),
       buttons: [{ label: 'OK', value: 'ok', primary: true }],
+      onOpen: ({ setDetail }) => {
+        if (!canCount) return;
+        const show = (r, pending) => {
+          const contains = r.files != null ? `, ${pluralItems(r.files)}${r.folders ? `, ${r.folders} folders` : ''}` : '';
+          setDetail(lines(`${formatSize(r.bytes || 0)} (${formatBytes(r.bytes || 0)})${contains}${pending ? '  — counting…' : r.partial || r.truncated ? '  (partial)' : ''}`));
+        };
+        let last = {};
+        let finished = false;
+        const job = window.explorer.folderSize(entry.path, (p) => {
+          if (finished) return;
+          last = p;
+          show(p, !p.done);
+        });
+        jobs.push(job);
+        job.promise.then((r) => {
+          finished = true;
+          if (r?.ok) show({ ...last, ...r }, false);
+          else setDetail(lines('Unavailable'));
+        });
+      },
+      onClose: () => jobs.forEach((job) => job.cancel()),
     });
   }
 
@@ -1052,7 +1318,30 @@ class App {
   /** Single entry point for menu items, buttons and the native menu bar. */
   command(name) {
     const a = this.actions;
+
+    // The native Edit menu's shortcuts are file commands. While the user is
+    // typing in a text field they must edit the text instead — otherwise ⌘C in
+    // the address bar copies the selected files, and ⌘⌫ trashes them.
+    const field = document.activeElement;
+    const typing = field && (field.matches?.('input, textarea') || field.isContentEditable);
+    const TEXT_EDITS = {
+      cut: 'cut', copy: 'copy', paste: 'paste', 'select-all': 'selectAll',
+      undo: 'undo', redo: 'redo', delete: null, rename: null, open: null,
+    };
+    if (typing && name in TEXT_EDITS) {
+      const edit = TEXT_EDITS[name];
+      if (!edit) return; // the field handles its own keys; never act on files
+      if (window.explorer.window.edit) return window.explorer.window.edit(edit);
+      return document.execCommand(edit);
+    }
+
     const map = {
+      undo: a.undo,
+      redo: () => {},
+      about: a.about,
+      'check-updates': a.checkUpdates,
+      shortcuts: a.shortcuts,
+      extract: a.extract,
       'new-tab': a.newTab,
       'close-tab': () => store.closeTab(store.activeTabId),
       'new-folder': a.newFolder,
@@ -1108,6 +1397,8 @@ class App {
           case 'h': event.preventDefault(); return this.navigate(HOME_PATH);
           case 'c': event.preventDefault(); return a.copyPath();
           case '.': event.preventDefault(); return a.toggleHidden();
+          // There is no file redo; swallow it so it doesn't fall through to undo.
+          case 'z': event.preventDefault(); return;
         }
         // Ctrl/Cmd+Shift+1..8 switch view modes, as on Windows.
         const modes = ['icons-xlarge', 'icons-large', 'icons-medium', 'icons-small', 'list', 'details', 'tiles', 'content'];

@@ -23,7 +23,10 @@ function layer() {
 
 /**
  * A WinUI-style content dialog.
- * @param {{title:string, message?:string, detail?:string, input?:{label?:string,value?:string,selectRange?:[number,number]}, buttons:{label:string,value:any,primary?:boolean,danger?:boolean}[]}} opts
+ * `onOpen` receives `{ setDetail, setMessage }` so a dialog can keep updating
+ * while it is up (Properties counting a folder's size); `onClose` runs once it
+ * is dismissed, however that happens.
+ * @param {{title:string, message?:string, detail?:string, wide?:boolean, input?:{label?:string,value?:string,selectRange?:[number,number]}, buttons:{label:string,value:any,primary?:boolean,danger?:boolean}[], onOpen?:Function, onClose?:Function}} opts
  * @returns {Promise<{value:any, input?:string}>}
  */
 export function showDialog(opts) {
@@ -32,11 +35,16 @@ export function showDialog(opts) {
     host.hidden = false;
     clear(host);
 
-    const card = el('div.dialog.glass.glass-dialog.glass--rim.glass--sheen', { role: 'dialog', 'aria-modal': 'true' });
+    const card = el('div.dialog.glass.glass-dialog.glass--rim.glass--sheen', {
+      role: 'dialog',
+      'aria-modal': 'true',
+      dataset: opts.wide ? { wide: 'true' } : {},
+    });
     const body = el('div.dialog-body');
     body.append(el('h2.dialog-title', { text: opts.title }));
-    if (opts.message) body.append(el('p.dialog-text', { text: opts.message }));
-    if (opts.detail) body.append(el('p.dialog-detail', { text: opts.detail }));
+    const messageNode = el('p.dialog-text', { text: opts.message || '', hidden: !opts.message });
+    const detailNode = el('p.dialog-detail', { text: opts.detail || '', hidden: !opts.detail });
+    body.append(messageNode, detailNode);
 
     let input = null;
     if (opts.input) {
@@ -51,6 +59,11 @@ export function showDialog(opts) {
       host.hidden = true;
       clear(host);
       document.removeEventListener('keydown', onKey, true);
+      try {
+        opts.onClose?.();
+      } catch {
+        /* a cleanup hook must not strand the dialog */
+      }
       resolve({ value, input: input?.value });
     };
 
@@ -82,6 +95,19 @@ export function showDialog(opts) {
 
     card.append(body, foot);
     host.append(card);
+
+    opts.onOpen?.({
+      setDetail: (text) => {
+        if (!host.contains(detailNode)) return;
+        detailNode.textContent = text;
+        detailNode.hidden = !text;
+      },
+      setMessage: (text) => {
+        if (!host.contains(messageNode)) return;
+        messageNode.textContent = text;
+        messageNode.hidden = !text;
+      },
+    });
 
     // Focus the input (with Explorer's select-the-stem behaviour) or the primary button.
     requestAnimationFrame(() => {

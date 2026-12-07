@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('explorer', {
   deletePermanently: (paths) => invoke('ops:delete', paths),
   compress: (paths, dest) => invoke('ops:compress', paths, dest),
   createShortcut: (target, dest) => invoke('ops:shortcut', target, dest),
+  extract: (archive, dest) => invoke('ops:extract', archive, dest),
 
   /** Copy or move with live progress and a working Cancel. */
   transfer(mode, sources, dest, onProgress) {
@@ -130,8 +131,17 @@ contextBridge.exposeInMainWorld('explorer', {
     close: () => invoke('window:close'),
     isMaximized: () => invoke('window:isMaximized'),
     newWindow: (startPath) => invoke('window:new', startPath),
+    /** Plain text editing in the focused field: undo, redo, cut, copy, paste, selectAll, delete. */
+    edit: (command) => invoke('window:edit', command),
     onState: (handler) => on('window:state', handler),
     onFocus: (handler) => on('window:focus', handler),
+  },
+
+  /* application */
+  app: {
+    checkUpdates: () => invoke('app:checkUpdates'),
+    openExternal: (url) => invoke('app:openExternal', url),
+    moveToApplications: () => invoke('app:moveToApplications'),
   },
 
   /* dialogs */

@@ -264,6 +264,21 @@
   font-size: var(--fs-caption);
   margin: 8px 0 0;
   word-break: break-word;
+  /* Properties and About lay their fields out one per line. */
+  white-space: pre-line;
+  user-select: text;
+}
+.dialog[data-wide='true'] {
+  width: min(560px, calc(100vw - 48px));
+}
+/* The shortcuts sheet aligns keys in a column, so spaces must survive. */
+.dialog[data-wide='true'] .dialog-detail {
+  white-space: pre;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-primary);
+  overflow-x: auto;
 }
 
 .dialog-field {

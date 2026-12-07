@@ -10,6 +10,7 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
+    "test": "node --test test/",
     "dev": "electron . --dev",
     "web": "node scripts/build-web.mjs --serve",
     "build:web": "node scripts/build-web.mjs",
