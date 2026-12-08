@@ -5,15 +5,20 @@
 //! default app, LaunchServices registration as the default file viewer, and the
 //! Apple Events other apps send a file viewer ("Show in Finder", open a folder).
 //!
+//! Folders other apps open in Finder are caught and brought over too (see
+//! the `catcher` module), with the user's Accessibility permission.
+//!
 //! Finder stays in the picture only as a helper: [`show_in_finder`] is the one
 //! call that hands a location to Finder itself.
 
 #![cfg(target_os = "macos")]
 
+mod catcher;
 mod events;
 mod image;
 mod viewer;
 
+pub use catcher::{accessibility_allowed, let_finder_windows_through, stop_watching_finder, take_new_finder_windows, watch_finder_windows};
 pub use events::{install_event_handlers, reinstall_event_handlers, ViewerRequest};
 pub use image::{finder_icon, thumbnail, Rgba};
 pub use viewer::{folder_handler, is_default_file_viewer, own_bundle_id, set_default_file_viewer, BUNDLE_ID};
@@ -73,6 +78,8 @@ pub fn open_terminal(dir: &Path) -> Result<(), String> {
 /// Hand a location to Finder itself: the folder, or a file's folder. This is
 /// the escape hatch for what only Finder does (AirDrop, Get Info, tags).
 pub fn show_in_finder(path: &Path) -> Result<(), String> {
+    // Not to be caught and brought back (see `catcher`).
+    let_finder_windows_through(std::time::Duration::from_secs(3));
     let target = if path.is_dir() { path.to_path_buf() } else { path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/")) };
     run_open(&["-b".as_ref(), "com.apple.finder".as_ref(), target.as_os_str()], "Couldn’t open Finder.")
 }

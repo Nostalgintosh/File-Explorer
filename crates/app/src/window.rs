@@ -92,6 +92,11 @@ pub struct App {
     preview_timer: Timer,
     watch_timer: Timer,
     notice_timer: Timer,
+    /// Waits for a new Finder window to show its folder (see `catch_finder`).
+    finder_timer: Timer,
+    /// File Explorer is the file browser, so Finder windows are caught.
+    catching: std::cell::Cell<bool>,
+    finder_error_shown: std::cell::Cell<bool>,
     data: PathBuf,
 }
 
@@ -133,6 +138,9 @@ impl App {
             preview_timer: Timer::default(),
             watch_timer: Timer::default(),
             notice_timer: Timer::default(),
+            finder_timer: Timer::default(),
+            catching: std::cell::Cell::new(false),
+            finder_error_shown: std::cell::Cell::new(false),
             data: settings::data_dir(),
         });
         CURRENT.with(|c| *c.borrow_mut() = Some(Rc::downgrade(&app)));
@@ -150,11 +158,16 @@ impl App {
         app.wire(ui);
         app.new_tab(start, true);
 
-        // Folders change on disk: refresh, keeping the selection.
+        app.catching.set(app.is_default_viewer());
+        app.watch_finder();
+
+        // Folders change on disk: refresh, keeping the selection. Also follow
+        // Finder if it relaunches, and the Accessibility switch.
         let weak = Rc::downgrade(&app);
         app.watch_timer.start(TimerMode::Repeated, Duration::from_millis(1500), move || {
             if let Some(app) = weak.upgrade() {
                 app.check_for_changes();
+                app.watch_finder();
             }
         });
         app
@@ -1288,23 +1301,92 @@ impl App {
             if enable {
                 self.confirm(
                     "Make File Explorer your file browser?",
-                    "“Show in Finder” in every app, and disks you open, will come to File Explorer instead. macOS keeps double-clicked folders on the desktop for Finder, which stays running underneath for the desktop and the Trash. You can switch back here at any time.",
+                    "“Show in Finder” in every app, disks you open, and folders that apps such as Maya or Blender open in Finder will come to File Explorer instead. To catch those folders, macOS will ask you to allow File Explorer under Accessibility, and to let it control Finder. Hold Option while opening a folder to keep it in Finder. Finder stays running underneath for the desktop and the Trash. You can switch back here at any time.",
                     "Use File Explorer",
                     false,
                     |app| match fe_platform::set_default_file_viewer(&fe_platform::own_bundle_id(), true) {
-                        Ok(()) => app.notice("File Explorer is now your file browser.", false),
+                        Ok(()) => {
+                            app.catching.set(true);
+                            app.finder_error_shown.set(false);
+                            if fe_platform::accessibility_allowed(true) {
+                                app.watch_finder();
+                                app.notice("File Explorer is now your file browser.", false);
+                            } else {
+                                app.notice("File Explorer is now your file browser. Turn it on under Privacy & Security ▸ Accessibility to catch folders opened in Finder too.", false);
+                            }
+                        }
                         Err(e) => app.notice(&e, true),
                     },
                 );
             } else {
                 match fe_platform::set_default_file_viewer(&fe_platform::own_bundle_id(), false) {
-                    Ok(()) => self.notice("Finder is your file browser again.", false),
+                    Ok(()) => {
+                        self.catching.set(false);
+                        self.watch_finder();
+                        self.notice("Finder is your file browser again.", false);
+                    }
                     Err(e) => self.notice(&e, true),
                 }
             }
         }
         #[cfg(not(target_os = "macos"))]
         let _ = enable;
+    }
+
+    /// Start or stop catching Finder windows to match the setting.
+    fn watch_finder(self: &Rc<Self>) {
+        #[cfg(target_os = "macos")]
+        {
+            if !self.catching.get() {
+                fe_platform::stop_watching_finder();
+                return;
+            }
+            let weak = Rc::downgrade(self);
+            fe_platform::watch_finder_windows(move || {
+                let Some(app) = weak.upgrade() else { return };
+                // Give Finder a moment to show the folder before asking for it.
+                let weak = Rc::downgrade(&app);
+                app.finder_timer.start(TimerMode::SingleShot, Duration::from_millis(150), move || {
+                    if let Some(app) = weak.upgrade() {
+                        app.catch_finder();
+                    }
+                });
+            });
+        }
+    }
+
+    /// Bring the folders Finder just opened over here.
+    #[cfg(target_os = "macos")]
+    fn catch_finder(self: &Rc<Self>) {
+        match fe_platform::take_new_finder_windows() {
+            Ok(paths) if !paths.is_empty() => self.open_external(&paths),
+            Ok(_) => {}
+            Err(e) => {
+                if !self.finder_error_shown.replace(true) {
+                    self.notice(&e, true);
+                }
+            }
+        }
+    }
+
+    /// File Explorer is the file browser but may not watch Finder yet.
+    fn needs_accessibility(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.catching.get() && !fe_platform::accessibility_allowed(false);
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    fn ask_accessibility(self: &Rc<Self>) {
+        #[cfg(target_os = "macos")]
+        {
+            fe_platform::accessibility_allowed(true);
+            let _ = std::process::Command::new("/usr/bin/open")
+                .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                .spawn()
+                .map(|mut c| std::thread::spawn(move || c.wait()));
+            self.notice("Turn on File Explorer in the list, then come back. It starts catching Finder windows on its own.", false);
+        }
     }
 
     fn is_default_viewer(&self) -> bool {
@@ -1387,6 +1469,7 @@ impl App {
                 let on = a.is_default_viewer();
                 a.set_default_viewer(!on);
             }).spec(),
+            self.needs_accessibility().then(|| cmd("Catch folders opened in Finder…").glyph("info").on(|a| a.ask_accessibility())).and_then(Cmd::spec_opt),
             (!home).then(|| cmd("Show in Finder").glyph("folder").on(|a| a.show_in_finder())).and_then(Cmd::spec_opt),
             (!home).then(|| cmd("Properties").glyph("properties").on(|a| a.properties())).and_then(Cmd::spec_opt),
             cmd("About File Explorer").glyph("info").on(|a| a.about()).spec(),
@@ -1474,6 +1557,7 @@ impl App {
                 let on = a.is_default_viewer();
                 a.set_default_viewer(!on);
             }).spec(),
+            self.needs_accessibility().then(|| cmd("Catch folders opened in Finder…").glyph("info").on(|a| a.ask_accessibility())).and_then(Cmd::spec_opt),
             sep(),
             cmd("Properties").glyph("properties").accel(if IS_MAC { "⌘I" } else { "Alt+Enter" }).on(|a| a.properties()).spec(),
             cmd("About File Explorer").glyph("info").on(|a| a.about()).spec(),

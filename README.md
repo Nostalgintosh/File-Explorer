@@ -1,6 +1,6 @@
 # File Explorer
 
-**Release** [y2027.4 SV v2.0.2](./Cargo.toml) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
+**Release** [y2027.4 SV v2.1.0](./Cargo.toml) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
 
 Windows 11's File Explorer, rebuilt for macOS as a native app, written in Rust.
 
@@ -33,17 +33,29 @@ menu) makes File Explorer the Mac's file viewer. After that:
 
 - **"Show in Finder" in every app** opens File Explorer with the item selected.
   Apps ask AppKit to reveal files, and AppKit sends that request to the app named
-  by the `NSFileViewer` setting, which this switch sets.
+  by the `NSFileViewer` setting, which this switch sets. That covers Brave and
+  other Chromium browsers, Photoshop, Illustrator, Premiere Pro, Xcode and
+  `open -R`.
+- **Folders other apps open in Finder** come over too: Maya, Blender, scripts,
+  `open ~/Folder` in Terminal, and folders double-clicked on the desktop.
+  macOS always gives those to Finder (it refuses to make any other app the
+  `public.folder` handler, error `-50`), so File Explorer watches for new
+  Finder windows, asks Finder which folder each one shows, closes it and opens
+  the folder itself. This needs two permissions, both asked for when you turn
+  the switch on: **Accessibility** (to notice the new window) and
+  **Automation ▸ Finder** (to ask for its folder). Until Accessibility is on,
+  the **⋯** menu shows **Catch folders opened in Finder…**. It works while
+  File Explorer is running.
 - **Disks and volumes** you open from other apps open in File Explorer
   (the `com.apple.mount-point` handler).
 - **Open With ▸ File Explorer** works on any folder, since the app declares
   `public.folder` in its `Info.plist`.
 
-Finder keeps running underneath as a subsystem: it still draws the desktop, owns
-the Trash and handles folders you double-click on the desktop. macOS 26 refuses
-to give the `public.folder` handler to any other app
-(`LSSetDefaultRoleHandlerForContentType` returns `-50`), so that last part can't
-change. File Explorer uses Finder only when you choose **Show in Finder**.
+Finder keeps running underneath as a subsystem: it still draws the desktop and
+owns the Trash. Some places stay in Finder on purpose: the Trash, AirDrop,
+Recents and Network, Finder windows already open when File Explorer starts,
+and **Show in Finder** from File Explorer itself. Hold **Option** while a
+folder opens to keep it in Finder.
 
 Turn the same switch off and everything goes back to Finder.
 
@@ -115,7 +127,7 @@ which `scripts/make_dmg.py` installs on first use into `target/dmg-venv`.
 | Path | What it is |
 |---|---|
 | `crates/core` | `fe_core`: listing, natural sort, folder sizes, file operations and the Home store. Plain Rust, no UI. |
-| `crates/platform` | `fe_platform`: the macOS layer through `objc2`. Quick Look thumbnails, Finder icons, Trash, opening files, the default-file-viewer switch and Apple Event handlers. |
+| `crates/platform` | `fe_platform`: the macOS layer through `objc2`. Quick Look thumbnails, Finder icons, Trash, opening files, the default-file-viewer switch, Apple Event handlers and catching Finder windows. |
 | `crates/app` | The `file-explorer` binary: the [Slint](https://slint.dev) interface (`ui/*.slint`) and its controller (`src/window.rs`). |
 | `crates/app/data` | Glyph paths and the extension-to-icon map, as JSON. |
 | `scripts/` | `build-macos.sh` and `make_dmg.py`. |

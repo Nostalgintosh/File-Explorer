@@ -528,8 +528,13 @@ export component AppWindow inherits Window {
                     VerticalLayout {
                         visible: !root.on-home;
                         spacing: 0;
-                        // Column headers
-                        HorizontalLayout {
+                        // Column headers. The x takes them out of the window's own
+                        // sizing: their widths follow the window, not the other way.
+                        Rectangle {
+                          height: 32px;
+                          HorizontalLayout {
+                            x: 0;
+                            y: 0;
                             height: 32px;
                             spacing: 0;
                             Header { label: "Name"; col-width <=> root.col-name; limit: root.name-shown; sorted: root.sort-column == 0; ascending: root.sort-ascending; clicked => { root.sort-by(0); } }
@@ -537,6 +542,7 @@ export component AppWindow inherits Window {
                             Header { label: "Type"; col-width <=> root.col-kind; sorted: root.sort-column == 2; ascending: root.sort-ascending; clicked => { root.sort-by(2); } }
                             Header { label: "Size"; col-width <=> root.col-size; sorted: root.sort-column == 3; ascending: root.sort-ascending; clicked => { root.sort-by(3); } }
                             Rectangle { horizontal-stretch: 1; }
+                          }
                         }
                         Rectangle {
                             vertical-stretch: 1;

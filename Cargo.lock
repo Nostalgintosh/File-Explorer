@@ -1148,7 +1148,7 @@ dependencies = [
 
 [[package]]
 name = "fe_core"
-version = "2.0.2"
+version = "2.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1157,7 +1157,7 @@ dependencies = [
 
 [[package]]
 name = "fe_platform"
-version = "2.0.2"
+version = "2.1.0"
 dependencies = [
  "block2 0.6.2",
  "objc2 0.6.5",
@@ -1201,7 +1201,7 @@ dependencies = [
 
 [[package]]
 name = "file-explorer"
-version = "2.0.2"
+version = "2.1.0"
 dependencies = [
  "chrono",
  "fe_core",

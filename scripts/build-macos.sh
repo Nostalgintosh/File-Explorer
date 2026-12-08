@@ -94,6 +94,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSDocumentsFolderUsageDescription</key><string>File Explorer needs access to browse your Documents.</string>
   <key>NSDownloadsFolderUsageDescription</key><string>File Explorer needs access to browse your Downloads.</string>
   <key>NSRemovableVolumesUsageDescription</key><string>File Explorer needs access to browse removable drives.</string>
+  <key>NSAppleEventsUsageDescription</key><string>File Explorer asks Finder which folder a new Finder window shows, so it can open that folder itself.</string>
   <key>NSNetworkVolumesUsageDescription</key><string>File Explorer needs access to browse network shares.</string>
   <!-- Lets LaunchServices make File Explorer the folder handler (see the
        "Use as default file browser" command). -->
