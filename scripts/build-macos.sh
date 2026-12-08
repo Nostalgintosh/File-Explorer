@@ -5,6 +5,8 @@
 #   scripts/build-macos.sh --test     run the Rust tests first
 #   scripts/build-macos.sh --install  copy the app to /Applications
 #   scripts/build-macos.sh --dmg      also make target/macos/FileExplorer-<version>-universal.dmg
+#   scripts/build-macos.sh --pkg      also make target/macos/FileExplorer-<version>-universal.pkg,
+#                                     an installer that puts the app in /Applications
 #   scripts/build-macos.sh --dev      a side-by-side dev build: "File Explorer Dev",
 #                                     com.matthewcoto.fileexplorer.dev
 #
@@ -15,12 +17,13 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/target/macos"
-TEST=0 INSTALL=0 DMG=0 DEV=0
+TEST=0 INSTALL=0 DMG=0 PKG=0 DEV=0
 for arg in "$@"; do
   case "$arg" in
     --test) TEST=1 ;;
     --install) INSTALL=1 ;;
     --dmg) DMG=1 ;;
+    --pkg) PKG=1 ;;
     --dev) DEV=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
@@ -129,5 +132,8 @@ fi
 
 if [[ $DMG == 1 ]]; then
   python3 "$ROOT/scripts/make_dmg.py" "$APP" "$OUT/FileExplorer-$VERSION-universal.dmg" --volume "File Explorer $VERSION"
+fi
+if [[ $PKG == 1 ]]; then
+  python3 "$ROOT/scripts/make_pkg.py" "$APP" "$OUT/FileExplorer-$VERSION-universal.pkg" --version "$VERSION"
 fi
 printf '\033[32mDone.\033[0m  %s\n' "$APP"

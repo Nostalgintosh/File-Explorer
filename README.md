@@ -1,6 +1,6 @@
 # File Explorer
 
-**Release** [y2027.4 SV v2.1.0](./Cargo.toml) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
+**Release** [y2027.4 SV v2.1.1](./Cargo.toml) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
 
 Windows 11's File Explorer, rebuilt for macOS as a native app, written in Rust.
 
@@ -16,15 +16,20 @@ branch, and its releases stay under the `y2027.4-SV-v1.x` tags.
 
 ## Download
 
-Get `FileExplorer-<version>-universal.dmg` from the
-[Releases page](https://github.com/Nostalgintosh/File-Explorer/releases). One disk
-image runs natively on both Apple Silicon and Intel Macs (macOS 13 or later).
+The [Releases page](https://github.com/Nostalgintosh/File-Explorer/releases) has
+two downloads. Both hold the same app, which runs natively on Apple Silicon and
+Intel Macs (macOS 13 or later). Pick one:
 
-1. Open the disk image and drag **File Explorer** onto **Applications**.
-2. Open File Explorer from Applications.
-3. **The first time only**, macOS may say it can't verify the app, because it isn't
-   notarised by Apple. Open **System Settings ▸ Privacy & Security**, scroll down to
-   the message about File Explorer, and click **Open Anyway**.
+- **`FileExplorer-<version>-universal.pkg`, the installer.** Double-click it and
+  follow the steps; it puts File Explorer in Applications, replacing an older
+  copy. It asks for an administrator password.
+- **`FileExplorer-<version>-universal.dmg`, the disk image.** Open it and drag
+  **File Explorer** onto **Applications**.
+
+**The first time only**, macOS may refuse to open the installer or the app,
+because neither is notarised by Apple. Open **System Settings ▸ Privacy &
+Security**, scroll down to the message about File Explorer, and click **Open
+Anyway**.
 
 ## Using it in place of Finder
 
@@ -107,7 +112,7 @@ cargo run -p file-explorer --release
 Build, test and package:
 
 ```bash
-scripts/build-macos.sh --test --dmg
+scripts/build-macos.sh --test --dmg --pkg
 ```
 
 | Flag | What it does |
@@ -115,12 +120,15 @@ scripts/build-macos.sh --test --dmg
 | `--test` | runs `cargo test --workspace` first |
 | `--install` | copies the app to `/Applications` and registers it with LaunchServices |
 | `--dmg` | writes `target/macos/FileExplorer-<version>-universal.dmg` |
+| `--pkg` | writes `target/macos/FileExplorer-<version>-universal.pkg`, an installer for `/Applications` |
 | `--dev` | builds "File Explorer Dev" with its own bundle id, so it sits beside the installed app |
 
 The bundle is a universal binary (`lipo` of both architectures), stripped and
 ad-hoc signed. Apple Silicon refuses unsigned arm64 binaries, so signing isn't
 optional. The DMG is laid out by [dmgbuild](https://github.com/dmgbuild/dmgbuild),
-which `scripts/make_dmg.py` installs on first use into `target/dmg-venv`.
+which `scripts/make_dmg.py` installs on first use into `target/dmg-venv`. The
+installer is made by `scripts/make_pkg.py` with Apple's `pkgbuild` and
+`productbuild`; it is unsigned, since there's no Developer ID certificate.
 
 ### Where the code lives
 
@@ -130,7 +138,7 @@ which `scripts/make_dmg.py` installs on first use into `target/dmg-venv`.
 | `crates/platform` | `fe_platform`: the macOS layer through `objc2`. Quick Look thumbnails, Finder icons, Trash, opening files, the default-file-viewer switch, Apple Event handlers and catching Finder windows. |
 | `crates/app` | The `file-explorer` binary: the [Slint](https://slint.dev) interface (`ui/*.slint`) and its controller (`src/window.rs`). |
 | `crates/app/data` | Glyph paths and the extension-to-icon map, as JSON. |
-| `scripts/` | `build-macos.sh` and `make_dmg.py`. |
+| `scripts/` | `build-macos.sh`, `make_dmg.py` and `make_pkg.py`. |
 | `tools/` | `convert-icons.py`, `make-dmg-background.py` and `port-ui-assets.py` (regenerates `crates/app/data` from the archived Electron sources). |
 
 ## Notes and limits
