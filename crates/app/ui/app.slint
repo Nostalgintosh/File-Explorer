@@ -96,8 +96,10 @@ component Header inherits Rectangle {
     in property <bool> ascending;
     in-out property <length> col-width;
     in property <bool> resizable: true;
+    // What fits: the Name column gives way when the list is narrow.
+    in property <length> limit: 100000px;
     callback clicked();
-    width: col-width;
+    width: min(col-width, limit);
     height: 32px;
     accessible-role: button;
     accessible-label: label;
@@ -168,6 +170,11 @@ export component AppWindow inherits Window {
     in property <int> sort-column: 0;
     in property <bool> sort-ascending: true;
     in-out property <length> col-name: 340px;
+    // The list card's width, worked out from the window rather than read
+    // back from the layout (which would depend on these columns): navigation
+    // pane 220, right padding 8, preview pane 300 + gap 8.
+    property <length> list-width: root.width - 228px - (root.preview-visible ? 308px : 0px);
+    property <length> name-shown: max(140px, min(root.col-name, root.list-width - root.col-modified - root.col-kind - root.col-size - 12px));
     in-out property <length> col-modified: 170px;
     in-out property <length> col-kind: 190px;
     in-out property <length> col-size: 110px;
@@ -278,7 +285,7 @@ export component AppWindow inherits Window {
                 background: Theme.chrome;
                 TouchArea {
                     pointer-event(e) => {
-                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { root.drag-window(); }
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !e.modifiers.meta { root.drag-window(); }
                     }
                     double-clicked => { root.zoom-window(); }
                 }
@@ -492,6 +499,9 @@ export component AppWindow inherits Window {
                 // The file list (or Home) on its own card, as in the HTML/CSS version.
                 Rectangle {
                     horizontal-stretch: 1;
+                    // Columns wider than the card are clipped, not allowed to
+                    // push the preview pane out of the window.
+                    min-width: 240px;
                     background: Theme.content;
                     border-radius: 8px;
                     border-width: 1px;
@@ -522,7 +532,7 @@ export component AppWindow inherits Window {
                         HorizontalLayout {
                             height: 32px;
                             spacing: 0;
-                            Header { label: "Name"; col-width <=> root.col-name; sorted: root.sort-column == 0; ascending: root.sort-ascending; clicked => { root.sort-by(0); } }
+                            Header { label: "Name"; col-width <=> root.col-name; limit: root.name-shown; sorted: root.sort-column == 0; ascending: root.sort-ascending; clicked => { root.sort-by(0); } }
                             Header { label: "Date modified"; col-width <=> root.col-modified; sorted: root.sort-column == 1; ascending: root.sort-ascending; clicked => { root.sort-by(1); } }
                             Header { label: "Type"; col-width <=> root.col-kind; sorted: root.sort-column == 2; ascending: root.sort-ascending; clicked => { root.sort-by(2); } }
                             Header { label: "Size"; col-width <=> root.col-size; sorted: root.sort-column == 3; ascending: root.sort-ascending; clicked => { root.sort-by(3); } }
@@ -533,9 +543,9 @@ export component AppWindow inherits Window {
                             // Empty space: clear the selection, or the folder's own menu.
                             TouchArea {
                                 pointer-event(e) => {
-                                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                                    if e.kind == PointerEventKind.down && (e.button == PointerEventButton.right || (e.button == PointerEventButton.left && e.modifiers.meta)) {
                                         root.background-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                                    } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                    } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !e.modifiers.meta {
                                         keys.focus();
                                         root.background-pressed();
                                     }
@@ -556,12 +566,13 @@ export component AppWindow inherits Window {
                                     accessible-role: list-item;
                                     accessible-label: row.name;
                                     accessible-item-selected: row.selected;
+                                    accessible-action-default => { root.row-pressed(i, false, false); }
                                     ra := TouchArea {
                                         pointer-event(e) => {
-                                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !e.modifiers.meta {
                                                 keys.focus();
                                                 root.row-pressed(i, e.modifiers.control, e.modifiers.shift);
-                                            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                                            } else if e.kind == PointerEventKind.down && (e.button == PointerEventButton.right || (e.button == PointerEventButton.left && e.modifiers.meta)) {
                                                 if !row.selected { root.row-pressed(i, false, false); }
                                                 root.row-menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                             }
@@ -572,7 +583,7 @@ export component AppWindow inherits Window {
                                         spacing: 0;
                                         opacity: row.dim ? 0.55 : 1;
                                         HorizontalLayout {
-                                            width: root.col-name;
+                                            width: root.name-shown;
                                             padding-left: 10px;
                                             padding-right: 8px;
                                             spacing: 8px;

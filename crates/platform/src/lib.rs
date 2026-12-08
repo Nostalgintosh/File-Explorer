@@ -77,6 +77,25 @@ pub fn show_in_finder(path: &Path) -> Result<(), String> {
     run_open(&["-b".as_ref(), "com.apple.finder".as_ref(), target.as_os_str()], "Couldn’t open Finder.")
 }
 
+/// Quick Look the items in the system preview window (Finder's Space bar).
+pub fn quick_look(paths: &[PathBuf]) -> Result<(), String> {
+    use std::process::Stdio;
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let mut child = Command::new("/usr/bin/qlmanage")
+        .arg("-p")
+        .args(paths)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "Couldn’t open Quick Look.".to_string())?;
+    // Reap it when the preview window closes.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 /// The user's Recycle Bin folder.
 pub fn trash_dir() -> PathBuf {
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/")).join(".Trash")

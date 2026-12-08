@@ -1,6 +1,6 @@
 # File Explorer
 
-**Release** [y2027.4 SV v2.0.1](./Cargo.toml) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
+**Release** [y2027.4 SV v2.0.2](./Cargo.toml) · [BRIEF](./BRIEF.md) · [MIT License](./LICENSE)
 
 Windows 11's File Explorer, rebuilt for macOS as a native app, written in Rust.
 
@@ -66,7 +66,7 @@ Turn the same switch off and everything goes back to Finder.
   service under `~/Library/CloudStorage` (Google Drive, Proton Drive, OneDrive,
   Dropbox and others), with friendly names and their own icons.
 - **Light, dark or system theme.**
-- **Finder habits kept**: `⌘↑` to go up, `⌘↓` to open, `⌘⌫` to trash, `⌘L` to edit
+- **Finder habits kept**: Space for Quick Look, Control-click for the context menu, `⌘↑` to go up, `⌘↓` to open, `⌘⌫` to trash, `⌘L` to edit
   the path, `⌘T` / `⌘W` for tabs, and `⇧⌘.` for hidden files.
 
 ## Building from source

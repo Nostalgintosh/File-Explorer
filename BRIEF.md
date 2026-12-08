@@ -1,7 +1,7 @@
 # BRIEF — Baseline Rights, Intent, & Explanation File
 
 **Project:** File Explorer\
-**App release covered:** [`y2027.4 SV v2.0.1`](./Cargo.toml)\
+**App release covered:** [`y2027.4 SV v2.0.2`](./Cargo.toml)\
 **SPDX Expression:** `MIT`\
 **Governing license text:** [MIT License](./LICENSE)
 

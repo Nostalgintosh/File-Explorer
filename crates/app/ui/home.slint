@@ -79,9 +79,9 @@ export component HomeView inherits Rectangle {
 
     TouchArea {
         pointer-event(e) => {
-            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+            if e.kind == PointerEventKind.down && (e.button == PointerEventButton.right || (e.button == PointerEventButton.left && e.modifiers.meta)) {
                 root.background-menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !e.modifiers.meta {
                 root.background-pressed();
             }
         }
@@ -115,6 +115,7 @@ export component HomeView inherits Rectangle {
                 accessible-role: list-item;
                 accessible-label: card.name;
                 accessible-item-selected: card.selected;
+                accessible-action-default => { root.card-pressed(i, false, false); }
                 VerticalLayout {
                     padding: 10px;
                     spacing: 6px;
@@ -159,9 +160,9 @@ export component HomeView inherits Rectangle {
                 }
                 ca := TouchArea {
                     pointer-event(e) => {
-                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !e.modifiers.meta {
                             root.card-pressed(i, e.modifiers.control, e.modifiers.shift);
-                        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                        } else if e.kind == PointerEventKind.down && (e.button == PointerEventButton.right || (e.button == PointerEventButton.left && e.modifiers.meta)) {
                             if !card.selected { root.card-pressed(i, false, false); }
                             root.row-menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                         }
@@ -207,6 +208,7 @@ export component HomeView inherits Rectangle {
                 accessible-role: list-item;
                 accessible-label: row.name;
                 accessible-item-selected: row.selected;
+                accessible-action-default => { root.row-pressed(i, false, false); }
                 HorizontalLayout {
                     padding-left: 10px;
                     spacing: 0;
@@ -222,9 +224,9 @@ export component HomeView inherits Rectangle {
                 }
                 ra := TouchArea {
                     pointer-event(e) => {
-                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !e.modifiers.meta {
                             root.row-pressed(i, e.modifiers.control, e.modifiers.shift);
-                        } else if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
+                        } else if e.kind == PointerEventKind.down && (e.button == PointerEventButton.right || (e.button == PointerEventButton.left && e.modifiers.meta)) {
                             if !row.selected { root.row-pressed(i, false, false); }
                             root.row-menu(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                         }

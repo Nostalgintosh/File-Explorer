@@ -1161,6 +1161,16 @@ impl App {
         }
     }
 
+    fn quick_look(self: &Rc<Self>) {
+        let paths: Vec<PathBuf> = self.selected().iter().map(|e| PathBuf::from(&e.path)).collect();
+        #[cfg(target_os = "macos")]
+        if let Err(e) = fe_platform::quick_look(&paths) {
+            self.notice(&e, true);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = paths;
+    }
+
     fn show_in_finder(self: &Rc<Self>) {
         let target = self.selected().first().map(|e| PathBuf::from(&e.path)).unwrap_or_else(|| PathBuf::from(self.path()));
         if target.as_os_str() == HOME {
@@ -1332,6 +1342,7 @@ impl App {
                 cmd("Delete").glyph("delete").accel(if IS_MAC { "⌘⌫" } else { "Delete" }).danger().on(|a| a.delete(false)),
             ])),
             cmd("Open").glyph("openWith").accel(if IS_MAC { "⌘↓" } else { "Enter" }).on(|a| a.open_selection()).spec(),
+            IS_MAC.then(|| cmd("Quick Look").glyph("previewPane").accel("Space").on(|a| a.quick_look())).and_then(Cmd::spec_opt),
             single.clone().filter(|_| home).and_then(|e| cmd("Open file location").glyph("folder").on(move |a| a.reveal(&[PathBuf::from(&e.path)])).spec()),
             all_folders.then(|| cmd("Open in new tab").glyph("newTab").on(|a| {
                 let items = a.selected();
@@ -2048,10 +2059,16 @@ impl App {
                 let show = !self.settings.borrow().show_hidden;
                 self.set_hidden(show);
             }
+            // Space is Quick Look, unless it continues a name being typed.
+            _ if IS_MAC && text == " " && !cmd && !alt && self.typing_stale() => self.quick_look(),
             _ if !cmd && !alt && text.chars().count() == 1 && text.chars().all(|c| !c.is_control()) => self.type_to_select(text),
             _ => return false,
         }
         true
+    }
+
+    fn typing_stale(&self) -> bool {
+        self.st.borrow().typed_at.is_none_or(|t| t.elapsed() > Duration::from_millis(900))
     }
 
     /// Typing a name's first letters selects it, as in Explorer.
